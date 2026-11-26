@@ -1,0 +1,349 @@
+extends Node
+
+enum GameState {
+	MENU,
+	PLAYING,
+	UPGRADE_SELECT,
+	REVIVE_PROMPT,
+	PAUSED,
+	GAME_OVER,
+}
+
+signal state_changed(new_state: GameState)
+signal stats_updated()
+signal hp_changed(current: float, maximum: float)
+signal wave_changed(wave: int)
+signal score_changed(new_score: int)
+signal run_crystals_changed(new_amount: int)
+signal upgrade_applied(upgrade_id: String)
+signal revive_triggered()
+signal core_destroyed()
+signal screen_shake_requested(intensity: float, duration: float)
+signal hitstop_requested(time_scale: float, duration: float)
+signal core_damaged_fx()
+signal overdrive_changed(charge_ratio: float, is_active: bool, time_ratio: float)
+signal overdrive_activated()
+signal overdrive_ended()
+signal bonus_cache_changed(count: int)
+
+const BASE_DAMAGE: float = 16.0
+const BASE_FIRE_RATE: float = 3.2
+const BASE_MAX_HP: float = 100.0
+const BASE_MAGNET_RANGE: float = 250.0
+const OVERDRIVE_MAX_CHARGE: float = 100.0
+const OVERDRIVE_DURATION: float = 4.0
+
+var state: GameState = GameState.MENU
+var current_wave: int = 1
+var score: int = 0
+var run_crystals: int = 0
+var enemies_killed: int = 0
+var revive_used: bool = false
+var crystals_doubled: bool = false
+var reroll_used_this_wave: bool = false
+var is_new_best_wave: bool = false
+var runs_since_interstitial: int = 0
+
+var damage_mult: float = 1.0
+var fire_rate_mult: float = 1.0
+var max_hp: float = BASE_MAX_HP
+var current_hp: float = BASE_MAX_HP
+var projectile_count: int = 1
+var ricochet_count: int = 0
+var pierce_count: int = 0
+var orbital_drone_count: int = 0
+var frost_nova_level: int = 0
+var crit_chance: float = 0.05
+var crit_multiplier: float = 1.75
+var magnet_range: float = BASE_MAGNET_RANGE
+var crystal_value_mult: float = 1.0
+var invuln_timer: float = 0.0
+var acquired_upgrades: Dictionary = {}
+
+# Weapon Evolution flags
+var has_prism_lance: bool = false
+var has_cryo_satellites: bool = false
+var has_storm_chain: bool = false
+
+# Overdrive Beam state
+var overdrive_charge: float = 0.0
+var overdrive_active: bool = false
+var overdrive_time_left: float = 0.0
+var boss_overdrive_ad_used_wave: int = -1
+
+# Supply Comet Bonus Cache state
+var bonus_caches_earned: int = 0
+var bonus_cache_opened: bool = false
+
+
+func _process(delta: float) -> void:
+	if state != GameState.PLAYING:
+		return
+	if invuln_timer > 0.0:
+		invuln_timer = maxf(0.0, invuln_timer - delta)
+	if overdrive_active:
+		overdrive_time_left = maxf(0.0, overdrive_time_left - delta)
+		var t_ratio: float = clampf(overdrive_time_left / OVERDRIVE_DURATION, 0.0, 1.0)
+		overdrive_changed.emit(0.0, true, t_ratio)
+		if overdrive_time_left <= 0.0:
+			overdrive_active = false
+			overdrive_changed.emit(0.0, false, 0.0)
+			overdrive_ended.emit()
+
+
+func start_new_run() -> void:
+	current_wave = 1
+	score = 0
+	run_crystals = 0
+	enemies_killed = 0
+	revive_used = false
+	crystals_doubled = false
+	reroll_used_this_wave = false
+	is_new_best_wave = false
+	invuln_timer = 0.0
+	acquired_upgrades.clear()
+
+	has_prism_lance = false
+	has_cryo_satellites = false
+	has_storm_chain = false
+
+	overdrive_charge = 0.0
+	overdrive_active = false
+	overdrive_time_left = 0.0
+	boss_overdrive_ad_used_wave = -1
+
+	bonus_caches_earned = 0
+	bonus_cache_opened = false
+
+	damage_mult = SaveManager.get_meta_damage_multiplier()
+	fire_rate_mult = SaveManager.get_meta_fire_rate_multiplier()
+	max_hp = BASE_MAX_HP + SaveManager.get_meta_max_hp_bonus()
+	current_hp = max_hp
+	projectile_count = 1
+	ricochet_count = 0
+	pierce_count = 0
+	orbital_drone_count = 0
+	frost_nova_level = 0
+	crit_chance = 0.05
+	crit_multiplier = 1.75
+	magnet_range = BASE_MAGNET_RANGE
+	crystal_value_mult = SaveManager.get_meta_crystal_multiplier()
+
+	set_state(GameState.PLAYING)
+	wave_changed.emit(current_wave)
+	score_changed.emit(score)
+	run_crystals_changed.emit(run_crystals)
+	hp_changed.emit(current_hp, max_hp)
+	overdrive_changed.emit(0.0, false, 0.0)
+	bonus_cache_changed.emit(0)
+	stats_updated.emit()
+
+
+func set_state(new_state: GameState) -> void:
+	state = new_state
+	match state:
+		GameState.MENU, GameState.PLAYING:
+			get_tree().paused = false
+		GameState.UPGRADE_SELECT, GameState.REVIVE_PROMPT, GameState.PAUSED, GameState.GAME_OVER:
+			get_tree().paused = true
+	state_changed.emit(state)
+
+
+func get_damage() -> float:
+	return BASE_DAMAGE * damage_mult
+
+
+func get_fire_rate() -> float:
+	return BASE_FIRE_RATE * fire_rate_mult
+
+
+func add_score(points: int) -> void:
+	score += points
+	score_changed.emit(score)
+
+
+func add_run_crystals(raw_amount: int) -> int:
+	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult)))
+	run_crystals += gained
+	run_crystals_changed.emit(run_crystals)
+	return gained
+
+
+func add_overdrive_charge(amount: float) -> void:
+	if overdrive_active or amount <= 0.0:
+		return
+	var was_ready: bool = overdrive_charge >= OVERDRIVE_MAX_CHARGE
+	overdrive_charge = minf(OVERDRIVE_MAX_CHARGE, overdrive_charge + amount)
+	var ratio: float = clampf(overdrive_charge / OVERDRIVE_MAX_CHARGE, 0.0, 1.0)
+	overdrive_changed.emit(ratio, false, 0.0)
+	if not was_ready and overdrive_charge >= OVERDRIVE_MAX_CHARGE:
+		AudioManager.play_upgrade_buy()
+
+
+func is_overdrive_ready() -> bool:
+	return (not overdrive_active) and overdrive_charge >= OVERDRIVE_MAX_CHARGE
+
+
+func activate_overdrive() -> bool:
+	if state != GameState.PLAYING or not is_overdrive_ready():
+		return false
+	overdrive_charge = 0.0
+	overdrive_active = true
+	overdrive_time_left = OVERDRIVE_DURATION
+	AudioManager.play_overdrive()
+	request_shake(16.0, 0.32)
+	overdrive_changed.emit(0.0, true, 1.0)
+	overdrive_activated.emit()
+	return true
+
+
+func can_use_boss_overdrive_ad() -> bool:
+	return (current_wave % 5) == 0 and boss_overdrive_ad_used_wave != current_wave and not overdrive_active and not is_overdrive_ready()
+
+
+func grant_instant_boss_overdrive() -> void:
+	boss_overdrive_ad_used_wave = current_wave
+	overdrive_charge = OVERDRIVE_MAX_CHARGE
+	activate_overdrive()
+
+
+func record_supply_comet_destroyed() -> void:
+	bonus_caches_earned += 1
+	bonus_cache_changed.emit(bonus_caches_earned)
+
+
+func get_bonus_cache_reward() -> int:
+	if bonus_caches_earned <= 0:
+		return 0
+	var base_reward: float = float((28 + current_wave * 8) * bonus_caches_earned)
+	return maxi(15, int(round(base_reward * crystal_value_mult)))
+
+
+func open_bonus_cache() -> int:
+	if bonus_cache_opened or bonus_caches_earned <= 0:
+		return 0
+	bonus_cache_opened = true
+	var reward: int = get_bonus_cache_reward()
+	run_crystals += reward
+	SaveManager.add_crystals(reward)
+	run_crystals_changed.emit(run_crystals)
+	AudioManager.play_evolution()
+	return reward
+
+
+func damage_core(amount: float) -> void:
+	if state != GameState.PLAYING or invuln_timer > 0.0 or current_hp <= 0.0:
+		return
+	current_hp = maxf(0.0, current_hp - amount)
+	hp_changed.emit(current_hp, max_hp)
+	core_damaged_fx.emit()
+	AudioManager.play_core_hit()
+	request_shake(24.0, 0.30)
+
+	if current_hp <= 0.0:
+		overdrive_active = false
+		overdrive_time_left = 0.0
+		overdrive_changed.emit(clampf(overdrive_charge / OVERDRIVE_MAX_CHARGE, 0.0, 1.0), false, 0.0)
+		core_destroyed.emit()
+
+
+func heal_core(amount: float) -> void:
+	current_hp = minf(max_hp, current_hp + amount)
+	hp_changed.emit(current_hp, max_hp)
+
+
+func trigger_revive() -> void:
+	revive_used = true
+	current_hp = max_hp * 0.5
+	invuln_timer = 1.8
+	set_state(GameState.PLAYING)
+	hp_changed.emit(current_hp, max_hp)
+	AudioManager.play_revive()
+	request_shake(20.0, 0.35)
+	revive_triggered.emit()
+
+
+func finish_run() -> void:
+	runs_since_interstitial += 1
+	is_new_best_wave = SaveManager.record_run_result(current_wave, score)
+	if run_crystals > 0:
+		SaveManager.add_crystals(run_crystals)
+	set_state(GameState.GAME_OVER)
+
+
+func double_run_crystals() -> void:
+	if crystals_doubled or run_crystals <= 0:
+		return
+	crystals_doubled = true
+	var bonus: int = run_crystals
+	run_crystals += bonus
+	SaveManager.add_crystals(bonus)
+	run_crystals_changed.emit(run_crystals)
+	AudioManager.play_wave_clear()
+
+
+func advance_wave() -> void:
+	current_wave += 1
+	reroll_used_this_wave = false
+	wave_changed.emit(current_wave)
+
+
+func apply_upgrade(upgrade_id: String) -> void:
+	var prev_count: int = int(acquired_upgrades.get(upgrade_id, 0))
+	acquired_upgrades[upgrade_id] = prev_count + 1
+
+	var is_evo: bool = UpgradeDatabase.is_evolution_id(upgrade_id)
+
+	match upgrade_id:
+		"multi_shot":
+			projectile_count += 1
+		"rapid_fire":
+			fire_rate_mult *= 1.20
+		"heavy_core":
+			damage_mult *= 1.25
+		"ricochet":
+			ricochet_count += 1
+		"piercing_laser":
+			pierce_count += 1
+		"orbital_drone":
+			orbital_drone_count += 1
+		"frost_nova":
+			frost_nova_level += 1
+		"critical_overdrive":
+			crit_chance = minf(0.85, crit_chance + 0.15)
+			crit_multiplier = maxf(2.0, crit_multiplier + 0.25)
+		"magnet_field":
+			magnet_range += 115.0
+			crystal_value_mult += 0.25
+		"nano_repair":
+			max_hp += 25.0
+			heal_core(max_hp * 0.35)
+		"evo_prism_lance":
+			has_prism_lance = true
+			projectile_count += 1
+			pierce_count += 2
+			damage_mult *= 1.35
+		"evo_cryo_satellites":
+			has_cryo_satellites = true
+			orbital_drone_count += 2
+		"evo_storm_chain":
+			has_storm_chain = true
+			ricochet_count += 2
+			crit_chance = minf(0.95, crit_chance + 0.20)
+
+	if is_evo:
+		AudioManager.play_evolution()
+	else:
+		AudioManager.play_card_select()
+
+	hp_changed.emit(current_hp, max_hp)
+	stats_updated.emit()
+	upgrade_applied.emit(upgrade_id)
+
+
+func request_shake(intensity: float, duration: float) -> void:
+	screen_shake_requested.emit(intensity, duration)
+
+
+func request_hitstop(time_scale: float, duration: float) -> void:
+	hitstop_requested.emit(time_scale, duration)

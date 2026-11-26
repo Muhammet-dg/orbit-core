@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/Core.gd" id="1_core"]
+
+[node name="Core" type="Node2D"]
+z_index = 15
+script = ExtResource("1_core")

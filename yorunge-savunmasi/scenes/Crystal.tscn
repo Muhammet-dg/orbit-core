@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/Crystal.gd" id="1_cry"]
+
+[node name="Crystal" type="Node2D"]
+z_index = 6
+script = ExtResource("1_cry")

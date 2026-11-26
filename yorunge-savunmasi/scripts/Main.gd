@@ -1,0 +1,2479 @@
+extends Node
+
+const ENEMY_SCENE: PackedScene = preload("res://scenes/Enemy.tscn")
+const PROJECTILE_SCENE: PackedScene = preload("res://scenes/Projectile.tscn")
+const CRYSTAL_SCENE: PackedScene = preload("res://scenes/Crystal.tscn")
+const FLOATING_TEXT_SCENE: PackedScene = preload("res://scenes/FloatingText.tscn")
+const SUPPLY_COMET_SCENE: PackedScene = preload("res://scenes/SupplyComet.tscn")
+
+const COL_BG_DARK: Color = Color("#070913")
+const COL_PANEL: Color = Color(0.055, 0.075, 0.15, 0.94)
+const COL_PANEL_LIGHT: Color = Color(0.085, 0.115, 0.22, 0.96)
+const COL_CYAN: Color = Color("#00F0FF")
+const COL_MAGENTA: Color = Color("#FF2E88")
+const COL_GOLD: Color = Color("#FFD166")
+const COL_PURPLE: Color = Color("#B95CFF")
+const COL_TEXT: Color = Color("#F2F7FF")
+const COL_MUTED: Color = Color("#8D9EC2")
+
+const DANGER_VIGNETTE_SHADER: String = """
+shader_type canvas_item;
+uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 vignette_color : source_color = vec4(1.0, 0.10, 0.28, 1.0);
+void fragment() {
+	vec2 uv = UV - vec2(0.5);
+	float dist = length(uv * vec2(1.22, 0.96));
+	float outer_edge = smoothstep(0.28, 0.74, dist);
+	float rim_flash = smoothstep(0.52, 0.78, dist) * 0.42;
+	float alpha = clamp((outer_edge * 0.78 + rim_flash) * intensity, 0.0, 0.88);
+	vec3 col = mix(vignette_color.rgb, vec3(1.0, 0.34, 0.44), rim_flash * intensity);
+	COLOR = vec4(col, alpha);
+}
+"""
+
+@onready var _camera: Camera2D = $World/Camera2D
+@onready var _core: Core = $World/Core
+@onready var _effects: EffectsManager = $World/EffectsManager
+@onready var _wave_manager: WaveManager = $World/WaveManager
+@onready var _enemy_container: Node2D = $World/EnemyContainer
+@onready var _projectile_container: Node2D = $World/ProjectileContainer
+@onready var _crystal_container: Node2D = $World/CrystalContainer
+@onready var _text_container: Node2D = $World/TextContainer
+@onready var _ui_layer: CanvasLayer = $UI
+
+var _is_pointer_down: bool = false
+var _danger_flash: float = 0.0
+var _vignette_mat: ShaderMaterial
+var _vignette_rect: ColorRect
+
+# Main Menu UI refs
+var _menu_root: Control
+var _menu_outer_margin: MarginContainer
+var _menu_crystals_label: Label
+var _menu_best_label: Label
+var _menu_sound_btn: Button
+var _menu_remove_ads_btn: Button
+var _play_button: Button
+var _play_pulse_tween: Tween
+var _meta_cards: Dictionary = {}
+
+# HUD refs
+var _hud_root: Control
+var _hud_top_margin: MarginContainer
+var _hud_bottom_margin: MarginContainer
+var _hud_wave_label: Label
+var _hud_wave_bar: ProgressBar
+var _hud_score_label: Label
+var _hud_crystals_label: Label
+var _hud_hp_bar: ProgressBar
+var _hud_hp_label: Label
+var _hud_boss_box: PanelContainer
+var _hud_boss_bar: ProgressBar
+var _hud_upgrades_bar: HFlowContainer
+var _overdrive_btn: Button
+var _boss_overdrive_ad_btn: Button
+var _overdrive_active_box: PanelContainer
+var _overdrive_active_label: Label
+var _overdrive_active_bar: ProgressBar
+var _overdrive_pulse_tween: Tween
+var _boss_active: bool = false
+
+# Banners
+var _boss_banner: PanelContainer
+var _wave_banner: Label
+
+# Overlays
+var _upgrade_overlay: Control
+var _upgrade_cards_box: VBoxContainer
+var _reroll_button: Button
+var _current_rolled_ids: Array[String] = []
+
+var _pause_overlay: Control
+var _pause_sound_btn: Button
+
+var _revive_overlay: Control
+var _revive_countdown_label: Label
+var _revive_countdown_bar: ProgressBar
+var _revive_btn: Button
+var _revive_time_left: float = 5.0
+var _revive_active: bool = false
+
+var _gameover_overlay: Control
+var _go_best_badge: Label
+var _go_wave_value: Label
+var _go_score_value: Label
+var _go_kills_value: Label
+var _go_crystals_value: Label
+var _go_cache_btn: Button
+var _go_double_btn: Button
+
+var _death_sequence_running: bool = false
+var _run_session_id: int = 0
+
+# Purely visual UI animation/style helpers
+var _menu_layout_box: VBoxContainer
+var _menu_entrance_tween: Tween
+var _menu_crystal_display: int = 0
+var _menu_crystal_initialized: bool = false
+var _menu_crystal_tween: Tween
+var _hud_crystal_display: int = 0
+var _hud_crystal_tween: Tween
+var _hud_hp_icon: TextureRect
+var _hud_hp_panel: UIStyle.GlassPanel
+var _wave_banner_box: PanelContainer
+var _wave_banner_top_rule: UIStyle.AccentDivider
+var _wave_banner_bot_rule: UIStyle.AccentDivider
+var _wave_banner_tween: Tween
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	get_tree().quit_on_go_back = false
+	_effects.camera = _camera
+
+	_connect_signals()
+	_build_ui()
+	_apply_safe_area_margins()
+	get_viewport().size_changed.connect(_apply_safe_area_margins)
+	_show_main_menu()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		_handle_back_navigation()
+
+
+func _connect_signals() -> void:
+	_core.projectile_fired.connect(_on_core_projectile_fired)
+	_core.frost_nova_emitted.connect(_on_core_frost_nova)
+	_core.drone_impact.connect(_on_drone_impact)
+	_core.beam_impact.connect(_on_beam_impact)
+
+	_wave_manager.spawn_enemy_requested.connect(_on_spawn_enemy_requested)
+	_wave_manager.boss_warning_started.connect(_on_boss_warning_started)
+	_wave_manager.supply_comet_requested.connect(_on_supply_comet_requested)
+	_wave_manager.wave_progress_changed.connect(_on_wave_progress_changed)
+	_wave_manager.wave_cleared.connect(_on_wave_cleared)
+
+	GameManager.state_changed.connect(_on_game_state_changed)
+	GameManager.hp_changed.connect(_on_hp_changed)
+	GameManager.wave_changed.connect(_on_wave_changed)
+	GameManager.score_changed.connect(_on_score_changed)
+	GameManager.run_crystals_changed.connect(_on_run_crystals_changed)
+	GameManager.core_damaged_fx.connect(_on_core_damaged_fx)
+	GameManager.core_destroyed.connect(_on_core_destroyed)
+	GameManager.revive_triggered.connect(_on_revive_triggered)
+	GameManager.upgrade_applied.connect(_on_upgrade_applied)
+	GameManager.overdrive_changed.connect(_on_overdrive_changed)
+	GameManager.overdrive_activated.connect(_on_overdrive_activated)
+	GameManager.overdrive_ended.connect(_on_overdrive_ended)
+
+	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
+	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
+	SaveManager.settings_changed.connect(_refresh_settings_ui)
+
+
+func _process(delta: float) -> void:
+	# Update danger vignette (hit flash + low HP heartbeat)
+	if _vignette_mat != null:
+		_danger_flash = maxf(0.0, _danger_flash - delta * 2.6)
+		var low_hp_pulse: float = 0.0
+		if GameManager.state == GameManager.GameState.PLAYING:
+			var hp_ratio: float = GameManager.current_hp / maxf(GameManager.max_hp, 1.0)
+			if hp_ratio < 0.28 and hp_ratio > 0.0:
+				low_hp_pulse = (0.28 - hp_ratio) * 1.4 * (0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.008))
+		_vignette_mat.set_shader_parameter("intensity", clampf(maxf(_danger_flash, low_hp_pulse), 0.0, 1.0))
+
+	# Revive 5-second countdown (paused cleanly while Mock Ad is showing)
+	if _revive_active and GameManager.state == GameManager.GameState.REVIVE_PROMPT and not AdManager.is_ad_showing():
+		_revive_time_left = maxf(0.0, _revive_time_left - delta)
+		_revive_countdown_label.text = "%d" % maxi(1, int(ceil(_revive_time_left)))
+		_revive_countdown_bar.value = (_revive_time_left / 5.0) * 100.0
+		if _revive_time_left <= 0.0:
+			_revive_active = false
+			_hide_overlay(_revive_overlay)
+			_finalize_game_over()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if AdManager.is_ad_showing():
+		return
+
+	if event.is_action_pressed("ui_cancel"):
+		if _death_sequence_running:
+			return
+		if GameManager.state == GameManager.GameState.PLAYING:
+			_open_pause_menu()
+			return
+		elif GameManager.state == GameManager.GameState.PAUSED:
+			_close_pause_menu()
+			return
+
+	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
+		return
+
+	if event is InputEventScreenTouch:
+		var touch_ev: InputEventScreenTouch = event as InputEventScreenTouch
+		_is_pointer_down = touch_ev.pressed
+		if touch_ev.pressed:
+			_aim_at_screen_pos(touch_ev.position)
+	elif event is InputEventScreenDrag:
+		var drag_ev: InputEventScreenDrag = event as InputEventScreenDrag
+		_aim_at_screen_pos(drag_ev.position)
+	elif event is InputEventMouseButton:
+		var mb_ev: InputEventMouseButton = event as InputEventMouseButton
+		if mb_ev.button_index == MOUSE_BUTTON_LEFT:
+			_is_pointer_down = mb_ev.pressed
+			if mb_ev.pressed:
+				_aim_at_screen_pos(mb_ev.position)
+	elif event is InputEventMouseMotion:
+		var mm_ev: InputEventMouseMotion = event as InputEventMouseMotion
+		if _is_pointer_down:
+			_aim_at_screen_pos(mm_ev.position)
+
+
+func _aim_at_screen_pos(screen_pos: Vector2) -> void:
+	var inv_xform: Transform2D = get_viewport().get_canvas_transform().affine_inverse()
+	var world_pos: Vector2 = (inv_xform * screen_pos) - _camera.offset
+	_core.set_aim_world_position(world_pos)
+
+
+# ---------------------------------------------------------------------------
+# GAME FLOW & WORLD LIFECYCLE
+# ---------------------------------------------------------------------------
+
+func _clear_world_entities() -> void:
+	for container: Node2D in [_enemy_container, _projectile_container, _crystal_container, _text_container]:
+		for child: Node in container.get_children():
+			child.queue_free()
+	_effects.reset_effects()
+	_boss_active = false
+	_hud_boss_box.visible = false
+	_boss_banner.visible = false
+	_wave_banner.visible = false
+	if _wave_banner_box != null:
+		_wave_banner_box.visible = false
+	_stop_overdrive_btn_pulse()
+
+
+func _handle_back_navigation() -> void:
+	if AdManager.is_ad_showing() or _death_sequence_running:
+		return
+	match GameManager.state:
+		GameManager.GameState.PLAYING:
+			_open_pause_menu()
+		GameManager.GameState.PAUSED:
+			_close_pause_menu()
+		GameManager.GameState.REVIVE_PROMPT:
+			_on_revive_skip_pressed()
+		GameManager.GameState.GAME_OVER:
+			_run_post_game_transition(_show_main_menu)
+		GameManager.GameState.MENU:
+			get_tree().quit()
+
+
+func _apply_safe_area_margins() -> void:
+	var win_size: Vector2i = DisplayServer.window_get_size()
+	var safe_rect: Rect2i = DisplayServer.get_display_safe_area()
+	var vis_size: Vector2 = get_viewport().get_visible_rect().size
+
+	var top_inset: float = 0.0
+	var bottom_inset: float = 0.0
+	if win_size.y > 0 and safe_rect.size.y > 0:
+		var scale_y: float = vis_size.y / float(win_size.y)
+		top_inset = maxf(0.0, float(safe_rect.position.y) * scale_y)
+		var raw_bottom: int = win_size.y - (safe_rect.position.y + safe_rect.size.y)
+		bottom_inset = maxf(0.0, float(raw_bottom) * scale_y)
+
+	var top_pad: int = maxi(44, int(ceil(top_inset)) + 18)
+	var bottom_pad: int = maxi(46, int(ceil(bottom_inset)) + 20)
+
+	if _hud_top_margin != null:
+		_hud_top_margin.add_theme_constant_override("margin_top", top_pad)
+	if _hud_bottom_margin != null:
+		_hud_bottom_margin.add_theme_constant_override("margin_bottom", bottom_pad)
+	if _menu_outer_margin != null:
+		_menu_outer_margin.add_theme_constant_override("margin_top", maxi(48, top_pad))
+		_menu_outer_margin.add_theme_constant_override("margin_bottom", bottom_pad)
+
+
+func _show_main_menu() -> void:
+	_run_session_id += 1
+	_death_sequence_running = false
+	_revive_active = false
+	_wave_manager.reset()
+	_clear_world_entities()
+	GameManager.set_state(GameManager.GameState.MENU)
+
+	_hud_root.visible = false
+	_upgrade_overlay.visible = false
+	_pause_overlay.visible = false
+	_revive_overlay.visible = false
+	_gameover_overlay.visible = false
+	_menu_root.visible = true
+
+	_refresh_menu_stats()
+	_refresh_settings_ui()
+	_animate_menu_entrance()
+	_start_play_button_pulse()
+
+
+func _start_new_run() -> void:
+	AudioManager.play_ui_click()
+	_stop_play_button_pulse()
+	_run_session_id += 1
+	_death_sequence_running = false
+	_revive_active = false
+	_clear_world_entities()
+
+	_menu_root.visible = false
+	_upgrade_overlay.visible = false
+	_pause_overlay.visible = false
+	_revive_overlay.visible = false
+	_gameover_overlay.visible = false
+	_hud_root.visible = true
+	_hud_crystal_display = 0
+
+	GameManager.start_new_run()
+	if _hud_hp_bar is UIStyle.NeonBar:
+		(_hud_hp_bar as UIStyle.NeonBar).snap_trail_to_value()
+	_core.reset_for_run()
+	_refresh_active_upgrades_strip()
+	_refresh_overdrive_ui()
+	_wave_manager.start_wave(GameManager.current_wave)
+	_show_wave_banner("WAVE 1", COL_CYAN)
+
+
+func _on_core_projectile_fired(pos: Vector2, dir: Vector2, damage: float, is_crit: bool, pierce: int, ricochet: int) -> void:
+	var proj: Projectile = PROJECTILE_SCENE.instantiate() as Projectile
+	_projectile_container.add_child(proj)
+	proj.setup(pos, dir, damage, is_crit, pierce, ricochet)
+	proj.impact_fx_requested.connect(_on_projectile_impact)
+	proj.ricochet_fx_requested.connect(_on_projectile_ricochet)
+
+
+func _on_projectile_impact(world_pos: Vector2, color: Color, is_crit: bool) -> void:
+	_effects.spawn_impact_sparks(world_pos, color, is_crit)
+
+
+func _on_projectile_ricochet(world_pos: Vector2, color: Color) -> void:
+	_effects.spawn_shockwave(world_pos, 8.0, 62.0, color, 0.22, 4.2, 0.10)
+	_effects.spawn_explosion(world_pos, color, 10, 260.0, 0.65)
+
+
+func _on_drone_impact(world_pos: Vector2, color: Color, is_cryo: bool) -> void:
+	_effects.spawn_impact_sparks(world_pos, color, false)
+	if is_cryo:
+		_effects.spawn_shockwave(world_pos, 8.0, 56.0, color, 0.22, 3.8, 0.12)
+
+
+func _on_beam_impact(world_pos: Vector2, color: Color) -> void:
+	_effects.spawn_explosion(world_pos, color, 6, 220.0, 0.55)
+
+
+func _on_supply_comet_requested(wave: int) -> void:
+	if GameManager.state != GameManager.GameState.PLAYING or GameManager.current_hp <= 0.0:
+		return
+	var comet: SupplyComet = SUPPLY_COMET_SCENE.instantiate() as SupplyComet
+	_enemy_container.add_child(comet)
+	comet.setup(wave, get_viewport().get_visible_rect().size)
+	comet.damaged.connect(_on_comet_damaged)
+	comet.destroyed.connect(_on_comet_destroyed)
+	AudioManager.play_comet_spawn()
+	_show_wave_banner("★ SUPPLY COMET! ★", COL_GOLD)
+
+
+func _on_comet_damaged(amount: float, is_crit: bool, hit_pos: Vector2) -> void:
+	var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+	_text_container.add_child(ft)
+	var dmg_int: int = maxi(1, int(round(amount)))
+	var label_str: String = "%d!" % dmg_int if is_crit else "%d" % dmg_int
+	ft.call("setup", label_str, hit_pos, COL_GOLD, is_crit)
+
+
+func _on_comet_destroyed(world_pos: Vector2, wave: int) -> void:
+	GameManager.record_supply_comet_destroyed()
+	GameManager.add_overdrive_charge(18.0)
+	AudioManager.play_wave_clear()
+	_effects.spawn_explosion(world_pos, COL_GOLD, 42, 460.0, 1.55)
+	_effects.spawn_shockwave(world_pos, 18.0, 260.0, COL_GOLD, 0.45, 9.0, 0.14)
+	_effects.spawn_shockwave(world_pos, 10.0, 165.0, COL_CYAN, 0.34, 5.0)
+	GameManager.request_shake(14.0, 0.25)
+
+	var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+	_text_container.add_child(ft)
+	ft.call("setup", "BONUS CACHE!", world_pos + Vector2(0.0, -24.0), COL_GOLD, true)
+
+	var crystal_val: int = maxi(2, 1 + int(wave / 3))
+	for _i: int in range(8):
+		var crystal: Crystal = CRYSTAL_SCENE.instantiate() as Crystal
+		_crystal_container.add_child(crystal)
+		crystal.setup(world_pos, crystal_val, true)
+		crystal.collected.connect(_on_crystal_collected)
+
+
+func _on_core_frost_nova(radius: float, _slow_factor: float, _slow_duration: float, _damage: float) -> void:
+	_effects.spawn_shockwave(Vector2.ZERO, 48.0, radius, Color(0.45, 1.45, 1.7, 1.0), 0.55, 8.0, 0.14)
+	_effects.spawn_shockwave(Vector2.ZERO, 30.0, radius * 0.72, Color(0.95, 1.0, 1.0, 0.9), 0.42, 4.0)
+
+
+func _on_spawn_enemy_requested(enemy_type: Enemy.EnemyType, wave: int, spawn_pos: Vector2) -> void:
+	_spawn_enemy_instance(enemy_type, wave, spawn_pos, Vector2.ZERO)
+
+
+func _spawn_enemy_instance(enemy_type: Enemy.EnemyType, wave: int, spawn_pos: Vector2, impulse: Vector2) -> Enemy:
+	var enemy: Enemy = ENEMY_SCENE.instantiate() as Enemy
+	_enemy_container.add_child(enemy)
+	enemy.setup(enemy_type, wave, spawn_pos, impulse)
+	enemy.died.connect(_on_enemy_died)
+	enemy.damaged.connect(_on_enemy_damaged)
+
+	if enemy_type == Enemy.EnemyType.BOSS:
+		enemy.boss_hp_changed.connect(_on_boss_hp_changed)
+		enemy.boss_minion_requested.connect(_on_boss_minion_requested)
+		enemy.armor_shattered.connect(_on_boss_armor_shattered)
+		_boss_active = true
+		_hud_boss_box.visible = true
+		_hud_boss_bar.value = 100.0
+		_refresh_overdrive_ui()
+	return enemy
+
+
+func _on_boss_minion_requested(spawn_pos: Vector2) -> void:
+	if GameManager.state != GameManager.GameState.PLAYING:
+		return
+	_wave_manager.register_extra_enemy()
+	var burst_dir: Vector2 = (spawn_pos - Vector2.ZERO).normalized().rotated(randf_range(-0.6, 0.6))
+	_spawn_enemy_instance(Enemy.EnemyType.SWARM, GameManager.current_wave, spawn_pos, burst_dir * 180.0)
+	_effects.spawn_shockwave(spawn_pos, 6.0, 44.0, COL_MAGENTA, 0.25, 3.5)
+
+
+func _on_boss_armor_shattered(world_pos: Vector2, color: Color) -> void:
+	_effects.spawn_explosion(world_pos, color, 26, 360.0, 1.25)
+	_effects.spawn_shockwave(world_pos, 40.0, 160.0, color, 0.36, 7.0)
+
+
+func _on_enemy_damaged(_enemy: Enemy, amount: float, is_crit: bool, hit_pos: Vector2) -> void:
+	var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+	_text_container.add_child(ft)
+	var dmg_int: int = maxi(1, int(round(amount)))
+	var label_str: String = "%d!" % dmg_int if is_crit else "%d" % dmg_int
+	var col: Color = COL_GOLD if is_crit else Color(0.95, 0.98, 1.0, 0.96)
+	ft.call("setup", label_str, hit_pos, col, is_crit)
+
+
+func _on_enemy_died(enemy: Enemy) -> void:
+	_wave_manager.notify_enemy_removed()
+
+	var pos: Vector2 = enemy.global_position
+	var col: Color = enemy.base_color
+	var killed_by_player: bool = enemy.hp <= 0.0
+
+	if enemy.is_boss():
+		_boss_active = false
+		_hud_boss_box.visible = false
+		_refresh_overdrive_ui()
+		AudioManager.play_explosion(true)
+		_effects.spawn_explosion(pos, COL_GOLD, 52, 520.0, 1.85)
+		_effects.spawn_explosion(pos, COL_MAGENTA, 38, 420.0, 1.5)
+		_effects.spawn_shockwave(pos, 24.0, 340.0, COL_GOLD, 0.55, 11.0, 0.16)
+		_effects.spawn_shockwave(pos, 18.0, 240.0, COL_MAGENTA, 0.42, 7.0)
+		GameManager.request_hitstop(0.20, 0.085)
+		GameManager.request_shake(26.0, 0.42)
+	else:
+		if killed_by_player:
+			AudioManager.play_explosion(false)
+		var p_count: int = 24 if enemy.enemy_type == Enemy.EnemyType.TANK else 14
+		var p_scale: float = 1.25 if enemy.enemy_type == Enemy.EnemyType.TANK else 0.9
+		_effects.spawn_explosion(pos, col, p_count, 310.0, p_scale)
+		_effects.spawn_shockwave(pos, enemy.radius * 0.4, enemy.radius * 2.6, col, 0.28, 4.5)
+		if enemy.enemy_type == Enemy.EnemyType.TANK:
+			GameManager.request_shake(7.5, 0.14)
+
+	if not killed_by_player:
+		return
+
+	# Charge Overdrive ring on kill
+	var od_gain: float = 35.0 if enemy.is_boss() else (9.5 if enemy.enemy_type == Enemy.EnemyType.TANK else 4.8)
+	GameManager.add_overdrive_charge(od_gain)
+
+	# Spawn splitter children on death
+	if enemy.enemy_type == Enemy.EnemyType.SPLITTER:
+		var base_dir: Vector2 = pos.normalized()
+		if base_dir == Vector2.ZERO:
+			base_dir = Vector2.RIGHT
+		for side: float in [-1.0, 1.0]:
+			_wave_manager.register_extra_enemy()
+			var split_dir: Vector2 = base_dir.rotated(side * 1.15)
+			_spawn_enemy_instance(Enemy.EnemyType.MINI_SPLITTER, enemy.wave_level, pos + split_dir * 18.0, split_dir * 270.0)
+
+	# Drop glowing magnetic crystals
+	_spawn_crystals_for_enemy(enemy)
+
+
+func _spawn_crystals_for_enemy(enemy: Enemy) -> void:
+	var total_val: int = enemy.crystal_drop
+	var shards: int = 1
+	var large: bool = false
+	if enemy.is_boss():
+		shards = 12
+		large = true
+	elif enemy.enemy_type == Enemy.EnemyType.TANK:
+		shards = 4
+		large = true
+	elif total_val >= 2:
+		shards = 2
+
+	var val_per_shard: int = maxi(1, int(ceil(float(total_val) / float(shards))))
+	for _i: int in range(shards):
+		var crystal: Crystal = CRYSTAL_SCENE.instantiate() as Crystal
+		_crystal_container.add_child(crystal)
+		crystal.setup(enemy.global_position, val_per_shard, large)
+		crystal.collected.connect(_on_crystal_collected)
+
+
+func _on_crystal_collected(world_pos: Vector2, color: Color, _amount: int) -> void:
+	_effects.spawn_crystal_collect_burst(world_pos, color)
+
+
+func _on_boss_warning_started(wave: int) -> void:
+	AudioManager.play_boss_warning()
+	GameManager.request_shake(14.0, 0.45)
+	_show_boss_warning(wave)
+
+
+func _on_boss_hp_changed(current_hp: float, maximum_hp: float) -> void:
+	_hud_boss_bar.value = clampf((current_hp / maxf(maximum_hp, 1.0)) * 100.0, 0.0, 100.0)
+
+
+func _on_wave_progress_changed(progress: float) -> void:
+	_hud_wave_bar.value = clampf(progress * 100.0, 0.0, 100.0)
+
+
+func _on_wave_cleared(wave: int) -> void:
+	if _death_sequence_running or GameManager.current_hp <= 0.0:
+		return
+	_effects.spawn_shockwave(Vector2.ZERO, 50.0, 620.0, COL_CYAN, 0.65, 9.0, 0.08)
+	_effects.spawn_shockwave(Vector2.ZERO, 30.0, 440.0, COL_GOLD, 0.50, 5.0)
+	_show_wave_banner("WAVE %d CLEARED!" % wave, COL_GOLD)
+	_open_upgrade_selection()
+
+
+func _on_core_damaged_fx() -> void:
+	_danger_flash = 0.95
+	_effects.spawn_shockwave(Vector2.ZERO, 48.0, 175.0, COL_MAGENTA, 0.30, 7.0)
+
+
+func _on_core_destroyed() -> void:
+	if _death_sequence_running:
+		return
+	_death_sequence_running = true
+	var death_session_id: int = _run_session_id
+	AudioManager.play_explosion(true)
+	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 48, 480.0, 1.7)
+	_effects.spawn_explosion(Vector2.ZERO, COL_MAGENTA, 36, 400.0, 1.5)
+	_effects.spawn_shockwave(Vector2.ZERO, 30.0, 440.0, COL_MAGENTA, 0.55, 11.0, 0.18)
+	GameManager.request_shake(30.0, 0.48)
+
+	var timer: SceneTreeTimer = get_tree().create_timer(0.55, true, false, true)
+	await timer.timeout
+	if not _death_sequence_running or death_session_id != _run_session_id or GameManager.state != GameManager.GameState.PLAYING or GameManager.current_hp > 0.0:
+		return
+	_death_sequence_running = false
+
+	if not GameManager.revive_used:
+		_open_revive_prompt()
+	else:
+		_finalize_game_over()
+
+
+func _on_revive_triggered() -> void:
+	# Blast all active enemies back with a glorious shockwave
+	for node: Node in get_tree().get_nodes_in_group("enemies"):
+		if node is Enemy:
+			var enemy: Enemy = node as Enemy
+			var out_dir: Vector2 = enemy.global_position.normalized()
+			if out_dir == Vector2.ZERO:
+				out_dir = Vector2.UP
+			enemy.apply_pushback(out_dir * 820.0)
+			enemy.apply_slow(0.45, 2.5)
+
+	_effects.spawn_shockwave(Vector2.ZERO, 45.0, 820.0, COL_CYAN, 0.65, 14.0, 0.20)
+	_effects.spawn_shockwave(Vector2.ZERO, 20.0, 560.0, COL_GOLD, 0.48, 8.0)
+	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 38, 440.0, 1.45)
+	_show_wave_banner("CORE REVIVED!", COL_CYAN)
+
+
+func _finalize_game_over() -> void:
+	GameManager.finish_run()
+	_open_game_over()
+
+
+# ---------------------------------------------------------------------------
+# HUD & OVERLAY UPDATES
+# ---------------------------------------------------------------------------
+
+func _on_hp_changed(current: float, maximum: float) -> void:
+	var ratio: float = clampf(current / maxf(maximum, 1.0), 0.0, 1.0)
+	_hud_hp_bar.value = ratio * 100.0
+	_hud_hp_label.text = "%d / %d" % [int(ceil(current)), int(round(maximum))]
+	var status_col: Color = COL_CYAN
+	var panel_key: String = "panel_topbar"
+	if ratio < 0.28:
+		status_col = COL_MAGENTA
+		panel_key = "panel_topbar_pink"
+	elif ratio < 0.55:
+		status_col = COL_GOLD
+		panel_key = "panel_topbar_gold"
+	if _hud_hp_icon != null:
+		_hud_hp_icon.modulate = Color(1.15, 0.55, 0.65, 1.0) if ratio < 0.28 else Color.WHITE
+	_hud_hp_label.add_theme_color_override("font_color", COL_MAGENTA.lightened(0.2) if ratio < 0.28 else UIStyle.COL_TEXT_BRIGHT)
+	if _hud_hp_panel != null:
+		_hud_hp_panel.configure_pixel(panel_key, 24, 16, Color(status_col.r, status_col.g, status_col.b, 0.28 if ratio < 0.28 else 0.14), 16)
+
+
+func _on_wave_changed(wave: int) -> void:
+	_hud_wave_label.text = "WAVE %d" % wave
+
+
+func _on_score_changed(new_score: int) -> void:
+	_hud_score_label.text = "%05d" % new_score
+
+
+func _on_run_crystals_changed(new_amount: int) -> void:
+	_animate_hud_crystals(new_amount)
+	if _gameover_overlay.visible:
+		_go_crystals_value.text = "+%d" % new_amount
+
+
+func _on_saved_crystals_changed(_new_total: int) -> void:
+	_refresh_menu_stats()
+
+
+func _on_meta_upgraded(_upgrade_id: String, _new_level: int) -> void:
+	_refresh_menu_stats()
+
+
+func _on_upgrade_applied(_upgrade_id: String) -> void:
+	_refresh_active_upgrades_strip()
+
+
+func _refresh_menu_stats() -> void:
+	if _menu_crystals_label == null:
+		return
+	_animate_menu_crystals(SaveManager.crystals)
+	_menu_best_label.text = "WAVE %d" % SaveManager.best_wave
+
+	for key_var: Variant in _meta_cards.keys():
+		var uid: String = str(key_var)
+		var refs: Dictionary = _meta_cards[uid] as Dictionary
+		var lv_label: Label = refs["level"] as Label
+		var cost_btn: Button = refs["button"] as Button
+		var tile: UIStyle.GlassPanel = refs["tile"] as UIStyle.GlassPanel
+		var pips: UIStyle.LevelPips = refs["pips"] as UIStyle.LevelPips
+		var icon_badge: PanelContainer = refs["icon_badge"] as PanelContainer
+		var icon_rect: TextureRect = refs["icon_rect"] as TextureRect
+		var name_lbl: Label = refs["name"] as Label
+		var stat_lbl: Label = refs["stat"] as Label
+		var accent: Color = refs["accent"] as Color
+		var card_key: String = str(refs["card_key"])
+		var slot_key: String = str(refs["slot_key"])
+
+		var lv: int = SaveManager.get_meta_level(uid)
+		var max_lv: int = SaveManager.get_meta_max_level(uid)
+		var maxed: bool = SaveManager.is_meta_maxed(uid)
+		var affordable: bool = SaveManager.can_afford_meta(uid)
+
+		pips.set_state(lv, max_lv, accent, affordable, maxed)
+		icon_badge.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+		if maxed:
+			lv_label.text = "MAX"
+			lv_label.add_theme_color_override("font_color", COL_GOLD)
+			name_lbl.add_theme_color_override("font_color", COL_GOLD.lightened(0.25))
+			stat_lbl.add_theme_color_override("font_color", Color(0.95, 0.86, 0.62, 0.94))
+			icon_rect.modulate = Color.WHITE
+			icon_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("slot_gold", 10, 10))
+			tile.configure_pixel("card_gold", 22, 18, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.24), 16)
+
+			cost_btn.text = "MAXED"
+			cost_btn.disabled = true
+			if cost_btn is UIStyle.GlowButton:
+				var gb: UIStyle.GlowButton = cost_btn as UIStyle.GlowButton
+				gb.setup_style(COL_GOLD, false, 20, 14, 16, 10, 12.0, 0.24, "check", 22)
+				gb.set_disabled_accent(COL_GOLD, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.62), "panel_topbar_gold")
+		elif affordable:
+			var cost: int = SaveManager.get_meta_cost(uid)
+			lv_label.text = "LV %d/%d" % [lv, max_lv]
+			lv_label.add_theme_color_override("font_color", accent)
+			name_lbl.add_theme_color_override("font_color", UIStyle.COL_TEXT_BRIGHT)
+			stat_lbl.add_theme_color_override("font_color", UIStyle.COL_TEXT_SUB)
+			icon_rect.modulate = Color.WHITE
+			icon_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key, 10, 10))
+			tile.configure_pixel(card_key, 22, 18, Color(accent.r, accent.g, accent.b, 0.28), 18)
+
+			cost_btn.disabled = false
+			cost_btn.text = "%d" % cost
+			if cost_btn is UIStyle.GlowButton:
+				(cost_btn as UIStyle.GlowButton).setup_style(accent, true, 22, 14, 16, 10, 16.0, 0.42, "crystal", 24)
+		else:
+			var cost: int = SaveManager.get_meta_cost(uid)
+			lv_label.text = "LV %d/%d" % [lv, max_lv]
+			lv_label.add_theme_color_override("font_color", Color(accent.r, accent.g, accent.b, 0.72))
+			name_lbl.add_theme_color_override("font_color", Color(0.76, 0.83, 0.94, 0.90))
+			stat_lbl.add_theme_color_override("font_color", Color(0.60, 0.69, 0.84, 0.88))
+			icon_rect.modulate = Color(0.56, 0.60, 0.72, 0.74)
+			icon_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("slot_dim", 10, 10))
+			tile.configure_pixel("card_dim", 22, 18, Color(0.0, 0.0, 0.0, 0.0), 0, Color(0.84, 0.88, 0.96, 0.90))
+
+			cost_btn.disabled = true
+			cost_btn.text = "%d" % cost
+			if cost_btn is UIStyle.GlowButton:
+				(cost_btn as UIStyle.GlowButton).setup_style(accent, false, 22, 14, 16, 10, 8.0, 0.0, "crystal", 22)
+
+
+func _refresh_settings_ui() -> void:
+	var sfx_on: bool = SaveManager.sound_enabled
+	var sfx_txt: String = "SFX ON" if sfx_on else "SFX OFF"
+	var sfx_icon: String = "sound_on" if sfx_on else "sound_off"
+	var sfx_col: Color = COL_CYAN if sfx_on else Color("#6C7D9C")
+
+	if _menu_sound_btn != null:
+		_menu_sound_btn.text = sfx_txt
+		if _menu_sound_btn is UIStyle.GlowButton:
+			(_menu_sound_btn as UIStyle.GlowButton).setup_style(sfx_col, false, 18, 16, 14, 10, 12.0, 0.24 if sfx_on else 0.0, sfx_icon, 26, "panel_topbar" if sfx_on else "btn_gray")
+	if _pause_sound_btn != null:
+		_pause_sound_btn.text = "SOUND: %s" % ("ON" if sfx_on else "OFF")
+		if _pause_sound_btn is UIStyle.GlowButton:
+			(_pause_sound_btn as UIStyle.GlowButton).setup_style(COL_GOLD if sfx_on else Color("#6C7D9C"), false, 24, 18, 22, 12, 14.0, 0.24 if sfx_on else 0.0, sfx_icon, 28, "panel_topbar_gold" if sfx_on else "btn_gray")
+	if _menu_remove_ads_btn != null:
+		if SaveManager.ads_removed:
+			_menu_remove_ads_btn.text = "NO ADS"
+			_menu_remove_ads_btn.disabled = true
+			if _menu_remove_ads_btn is UIStyle.GlowButton:
+				var ab: UIStyle.GlowButton = _menu_remove_ads_btn as UIStyle.GlowButton
+				ab.setup_style(UIStyle.COL_EMERALD, false, 18, 16, 14, 10, 10.0, 0.16, "check", 22)
+				ab.set_disabled_accent(UIStyle.COL_EMERALD, Color(UIStyle.COL_EMERALD.r, UIStyle.COL_EMERALD.g, UIStyle.COL_EMERALD.b, 0.48), "panel_topbar")
+		else:
+			_menu_remove_ads_btn.text = "REMOVE ADS"
+			_menu_remove_ads_btn.disabled = false
+			if _menu_remove_ads_btn is UIStyle.GlowButton:
+				(_menu_remove_ads_btn as UIStyle.GlowButton).setup_style(COL_GOLD, false, 18, 16, 14, 10, 14.0, 0.28, "no_ads", 26, "panel_topbar_gold")
+
+
+func _refresh_active_upgrades_strip() -> void:
+	for child: Node in _hud_upgrades_bar.get_children():
+		child.queue_free()
+
+	for item: Dictionary in UpgradeDatabase.get_all_upgrade_entries():
+		var uid: String = str(item["id"])
+		var stacks: int = int(GameManager.acquired_upgrades.get(uid, 0))
+		if stacks <= 0:
+			continue
+		var is_evo: bool = int(item["rarity"]) == UpgradeDatabase.Rarity.EVOLUTION
+		var rarity: int = int(item["rarity"])
+		var col: Color = UpgradeDatabase.get_rarity_color(rarity)
+		var chip_key: String = "panel_topbar_pink" if is_evo else ("panel_topbar_gold" if rarity == UpgradeDatabase.Rarity.EPIC else "panel_topbar")
+		var pill: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		pill.configure_pixel(chip_key, 12, 8, Color(col.r, col.g, col.b, 0.24 if is_evo else 0.14), 10 if is_evo else 6)
+		var hbox: HBoxContainer = HBoxContainer.new()
+		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		hbox.add_theme_constant_override("separation", 8)
+		pill.add_child(hbox)
+
+		var icon: UpgradeIcon = UpgradeIcon.new()
+		icon.custom_minimum_size = Vector2(28.0, 28.0)
+		icon.setup(uid, col)
+		hbox.add_child(icon)
+
+		var lbl: Label = Label.new()
+		lbl.text = "★" if is_evo else "x%d" % stacks
+		UIStyle.apply_display_font(lbl, 18, COL_GOLD if is_evo else col.lightened(0.12), is_evo)
+		hbox.add_child(lbl)
+
+		_hud_upgrades_bar.add_child(pill)
+
+
+func _on_game_state_changed(_new_state: GameManager.GameState) -> void:
+	_refresh_overdrive_ui()
+
+
+func _on_overdrive_changed(_charge_ratio: float, is_active: bool, time_ratio: float) -> void:
+	if is_active:
+		_overdrive_active_bar.value = time_ratio * 100.0
+		_overdrive_active_label.text = "OVERDRIVE BEAM  %.1fs" % GameManager.overdrive_time_left
+	_refresh_overdrive_ui()
+
+
+func _on_overdrive_activated() -> void:
+	_effects.spawn_shockwave(Vector2.ZERO, 48.0, 620.0, COL_MAGENTA, 0.50, 12.0, 0.16)
+	_effects.spawn_shockwave(Vector2.ZERO, 24.0, 420.0, COL_GOLD, 0.38, 7.0)
+	_show_wave_banner("OVERDRIVE!", COL_MAGENTA)
+	_refresh_overdrive_ui()
+
+
+func _on_overdrive_ended() -> void:
+	_refresh_overdrive_ui()
+
+
+func _refresh_overdrive_ui() -> void:
+	if _overdrive_btn == null:
+		return
+	var is_playing: bool = GameManager.state == GameManager.GameState.PLAYING
+	var active: bool = is_playing and GameManager.overdrive_active
+	var ready: bool = is_playing and GameManager.is_overdrive_ready()
+	var show_boss_ad: bool = is_playing and _boss_active and GameManager.can_use_boss_overdrive_ad()
+
+	_overdrive_active_box.visible = active
+	_overdrive_btn.visible = ready
+	_boss_overdrive_ad_btn.visible = show_boss_ad
+	if show_boss_ad:
+		_boss_overdrive_ad_btn.text = "INSTANT OVERDRIVE" if SaveManager.ads_removed else "INSTANT OVERDRIVE (AD)"
+
+	if ready:
+		_start_overdrive_btn_pulse()
+	else:
+		_stop_overdrive_btn_pulse()
+
+
+func _start_overdrive_btn_pulse() -> void:
+	if _overdrive_pulse_tween != null and _overdrive_pulse_tween.is_valid():
+		return
+	_sync_center_pivot(_overdrive_btn)
+	_sync_center_pivot.call_deferred(_overdrive_btn)
+	_overdrive_pulse_tween = create_tween()
+	_overdrive_pulse_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_overdrive_pulse_tween.set_loops()
+	_overdrive_pulse_tween.tween_property(_overdrive_btn, "scale", Vector2(1.06, 1.06), 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_overdrive_pulse_tween.tween_property(_overdrive_btn, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _stop_overdrive_btn_pulse() -> void:
+	if _overdrive_pulse_tween != null and _overdrive_pulse_tween.is_valid():
+		_overdrive_pulse_tween.kill()
+	if _overdrive_btn != null:
+		_overdrive_btn.scale = Vector2.ONE
+
+
+func _on_overdrive_btn_pressed() -> void:
+	if _death_sequence_running:
+		return
+	GameManager.activate_overdrive()
+
+
+func _on_boss_overdrive_ad_pressed() -> void:
+	if _death_sequence_running or not GameManager.can_use_boss_overdrive_ad():
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("instant_overdrive", func() -> void:
+		GameManager.grant_instant_boss_overdrive()
+	)
+
+
+# ---------------------------------------------------------------------------
+# UPGRADE CARD SELECTION
+# ---------------------------------------------------------------------------
+
+func _open_upgrade_selection() -> void:
+	GameManager.set_state(GameManager.GameState.UPGRADE_SELECT)
+	_current_rolled_ids.clear()
+	_populate_upgrade_cards([])
+	_update_reroll_button()
+	_show_overlay(_upgrade_overlay)
+
+
+func _populate_upgrade_cards(exclude_ids: Array[String]) -> void:
+	for child: Node in _upgrade_cards_box.get_children():
+		child.queue_free()
+
+	var cards: Array[Dictionary] = UpgradeDatabase.roll_cards(3, GameManager.acquired_upgrades, exclude_ids)
+	_current_rolled_ids.clear()
+
+	for idx: int in range(cards.size()):
+		var data: Dictionary = cards[idx]
+		var uid: String = str(data["id"])
+		_current_rolled_ids.append(uid)
+		var card: Control = _create_upgrade_card_widget(data)
+		_upgrade_cards_box.add_child(card)
+
+		# Smooth staggered entrance from bottom
+		card.modulate.a = 0.0
+		card.scale = Vector2(0.88, 0.88)
+		var tw: Tween = create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_interval(float(idx) * 0.085)
+		tw.set_parallel(true)
+		tw.tween_property(card, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(card, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _create_upgrade_card_widget(data: Dictionary) -> Control:
+	var uid: String = str(data["id"])
+	var rarity: int = int(data["rarity"])
+	var is_evo: bool = rarity == UpgradeDatabase.Rarity.EVOLUTION
+	var rarity_col: Color = UpgradeDatabase.get_rarity_color(rarity)
+	var rarity_name: String = UpgradeDatabase.get_rarity_name(rarity)
+	var current_lv: int = int(GameManager.acquired_upgrades.get(uid, 0))
+
+	var card_panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	card_panel.custom_minimum_size = Vector2(904.0, 206.0)
+	card_panel.pivot_offset = Vector2(452.0, 103.0)
+	var card_tex_key: String = "card_cyan"
+	if is_evo:
+		card_tex_key = "card_pink"
+	elif rarity == UpgradeDatabase.Rarity.EPIC:
+		card_tex_key = "card_gold"
+	elif rarity == UpgradeDatabase.Rarity.RARE:
+		card_tex_key = "card_purple"
+	card_panel.configure_pixel(card_tex_key, 32, 22, Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.34 if is_evo else 0.20), 22 if is_evo else 16)
+
+	# Prismatic animated tint shimmer for Evolution cards!
+	if is_evo:
+		var shimmer: Tween = card_panel.create_tween()
+		shimmer.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		shimmer.set_loops()
+		shimmer.tween_property(card_panel, "self_modulate", Color(1.0, 1.15, 1.25, 1.0), 0.55)
+		shimmer.tween_property(card_panel, "self_modulate", Color(1.22, 1.12, 0.92, 1.0), 0.55)
+		shimmer.tween_property(card_panel, "self_modulate", Color(1.22, 0.94, 1.14, 1.0), 0.55)
+		shimmer.tween_property(card_panel, "self_modulate", Color.WHITE, 0.55)
+
+	var btn: Button = Button.new()
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.flat = true
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var hover_box: StyleBoxFlat = _make_panel_style(Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.14), rarity_col, 0, 22, 0, 0)
+	var press_box: StyleBoxFlat = _make_panel_style(Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.24), rarity_col, 0, 22, 0, 0)
+	var empty_box: StyleBoxEmpty = StyleBoxEmpty.new()
+	btn.add_theme_stylebox_override("normal", empty_box)
+	btn.add_theme_stylebox_override("hover", hover_box)
+	btn.add_theme_stylebox_override("pressed", press_box)
+	btn.add_theme_stylebox_override("focus", empty_box)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_theme_constant_override("separation", 24)
+	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	card_panel.add_child(hbox)
+
+	var icon: UpgradeIcon = UpgradeIcon.new()
+	icon.custom_minimum_size = Vector2(118.0, 118.0)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.setup(uid, rarity_col)
+	hbox.add_child(icon)
+
+	var text_col: VBoxContainer = VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	text_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	text_col.add_theme_constant_override("separation", 8)
+	hbox.add_child(text_col)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.add_theme_constant_override("separation", 12)
+	text_col.add_child(top_row)
+
+	var rarity_pill: PanelContainer = PanelContainer.new()
+	rarity_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rarity_pill.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(rarity_col.r * 0.22, rarity_col.g * 0.22, rarity_col.b * 0.26, 0.85), Color(rarity_col.r, rarity_col.g, rarity_col.b, 0.65), 1, 10, 12, 4))
+	top_row.add_child(rarity_pill)
+
+	var rarity_lbl: Label = Label.new()
+	if is_evo:
+		rarity_lbl.text = "%s  •  %s" % [rarity_name, str(data.get("synergy_label", ""))]
+	else:
+		rarity_lbl.text = rarity_name
+	UIStyle.apply_label_font(rarity_lbl, 16, COL_GOLD if is_evo else rarity_col.lightened(0.18), true)
+	rarity_pill.add_child(rarity_lbl)
+
+	var lv_lbl: Label = Label.new()
+	lv_lbl.text = "EVOLVE!" if is_evo else ("NEW" if current_lv == 0 else "LV %d → %d" % [current_lv, current_lv + 1])
+	lv_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UIStyle.apply_label_font(lv_lbl, 18, COL_CYAN if is_evo else (COL_GOLD if current_lv == 0 else UIStyle.COL_TEXT_SUB), true)
+	top_row.add_child(lv_lbl)
+
+	var title_lbl: Label = Label.new()
+	title_lbl.text = str(data["title"])
+	UIStyle.apply_display_font(title_lbl, 32, UIStyle.COL_TEXT_BRIGHT, is_evo)
+	text_col.add_child(title_lbl)
+
+	var desc_lbl: Label = Label.new()
+	desc_lbl.text = str(data["desc"])
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIStyle.apply_body_font(desc_lbl, 24, UIStyle.COL_TEXT_SUB, false)
+	text_col.add_child(desc_lbl)
+
+	card_panel.add_child(btn)
+	_attach_button_juice(btn, card_panel)
+	btn.pressed.connect(func() -> void:
+		_select_upgrade(uid)
+	)
+	return card_panel
+
+
+func _select_upgrade(upgrade_id: String) -> void:
+	var is_evo: bool = UpgradeDatabase.is_evolution_id(upgrade_id)
+	GameManager.apply_upgrade(upgrade_id)
+	_hide_overlay(_upgrade_overlay)
+	GameManager.advance_wave()
+	GameManager.set_state(GameManager.GameState.PLAYING)
+	_wave_manager.start_wave(GameManager.current_wave)
+	if is_evo:
+		_effects.spawn_shockwave(Vector2.ZERO, 40.0, 720.0, COL_MAGENTA, 0.60, 12.0, 0.14)
+		_effects.spawn_shockwave(Vector2.ZERO, 20.0, 520.0, COL_CYAN, 0.48, 8.0)
+		_show_wave_banner("★ EVOLUTION UNLOCKED! ★", COL_GOLD)
+	elif (GameManager.current_wave % 5) != 0:
+		_show_wave_banner("WAVE %d" % GameManager.current_wave, COL_CYAN)
+
+
+func _update_reroll_button() -> void:
+	if GameManager.reroll_used_this_wave:
+		_reroll_button.text = "REROLL USED"
+		_reroll_button.disabled = true
+	else:
+		_reroll_button.text = "REROLL" if SaveManager.ads_removed else "REROLL (AD)"
+		_reroll_button.disabled = false
+
+
+func _on_reroll_pressed() -> void:
+	if GameManager.reroll_used_this_wave:
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("reroll_cards", func() -> void:
+		GameManager.reroll_used_this_wave = true
+		_update_reroll_button()
+		_populate_upgrade_cards(_current_rolled_ids.duplicate())
+		AudioManager.play_upgrade_buy()
+	)
+
+
+# ---------------------------------------------------------------------------
+# PAUSE, REVIVE & GAME OVER OVERLAYS
+# ---------------------------------------------------------------------------
+
+func _open_pause_menu() -> void:
+	if _death_sequence_running or GameManager.state != GameManager.GameState.PLAYING or GameManager.current_hp <= 0.0:
+		return
+	AudioManager.play_ui_click()
+	GameManager.set_state(GameManager.GameState.PAUSED)
+	_refresh_settings_ui()
+	_show_overlay(_pause_overlay)
+
+
+func _close_pause_menu() -> void:
+	AudioManager.play_ui_click()
+	_hide_overlay(_pause_overlay)
+	GameManager.set_state(GameManager.GameState.PLAYING)
+
+
+func _open_revive_prompt() -> void:
+	GameManager.set_state(GameManager.GameState.REVIVE_PROMPT)
+	_revive_time_left = 5.0
+	_revive_active = true
+	_revive_countdown_label.text = "5"
+	_revive_countdown_bar.value = 100.0
+	_revive_btn.text = "REVIVE (FREE)" if SaveManager.ads_removed else "REVIVE (AD)"
+	_show_overlay(_revive_overlay)
+
+
+func _on_revive_pressed() -> void:
+	if not _revive_active:
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("revive_core", func() -> void:
+		_revive_active = false
+		_hide_overlay(_revive_overlay)
+		GameManager.trigger_revive()
+	)
+
+
+func _on_revive_skip_pressed() -> void:
+	AudioManager.play_ui_click()
+	_revive_active = false
+	_hide_overlay(_revive_overlay)
+	_finalize_game_over()
+
+
+func _open_game_over() -> void:
+	_go_best_badge.visible = GameManager.is_new_best_wave
+	_go_wave_value.text = "WAVE %d" % GameManager.current_wave
+	_go_score_value.text = "%d" % GameManager.score
+	_go_kills_value.text = "%d" % GameManager.enemies_killed
+	_go_crystals_value.text = "+%d" % GameManager.run_crystals
+
+	var can_cache: bool = GameManager.bonus_caches_earned > 0 and not GameManager.bonus_cache_opened
+	_go_cache_btn.visible = can_cache
+	_go_cache_btn.disabled = not can_cache
+	if can_cache:
+		var cache_val: int = GameManager.get_bonus_cache_reward()
+		_go_cache_btn.text = "OPEN BONUS CACHE (+%d)" % cache_val if SaveManager.ads_removed else "OPEN BONUS CACHE (AD)"
+
+	var can_double: bool = GameManager.run_crystals > 0 and not GameManager.crystals_doubled
+	_go_double_btn.visible = can_double
+	_go_double_btn.disabled = not can_double
+	_go_double_btn.text = "2X CRYSTALS (+%d)" % GameManager.run_crystals if SaveManager.ads_removed else "2X CRYSTALS (AD)"
+
+	_show_overlay(_gameover_overlay)
+
+
+func _on_open_bonus_cache_pressed() -> void:
+	if GameManager.bonus_cache_opened or GameManager.bonus_caches_earned <= 0:
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("bonus_cache", func() -> void:
+		var bonus: int = GameManager.open_bonus_cache()
+		_go_cache_btn.disabled = true
+		_go_cache_btn.text = "CACHE OPENED (+%d)" % bonus
+		_go_crystals_value.text = "+%d" % GameManager.run_crystals
+		var tw: Tween = create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_go_crystals_value.pivot_offset = _go_crystals_value.size * 0.5
+		tw.tween_property(_go_crystals_value, "scale", Vector2(1.42, 1.42), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_go_crystals_value, "scale", Vector2.ONE, 0.18)
+	)
+
+
+func _on_double_crystals_pressed() -> void:
+	if GameManager.crystals_doubled or GameManager.run_crystals <= 0:
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("double_crystals", func() -> void:
+		GameManager.double_run_crystals()
+		_go_double_btn.disabled = true
+		_go_double_btn.text = "DOUBLED ✓"
+		_go_crystals_value.text = "+%d" % GameManager.run_crystals
+		var tw: Tween = create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_go_crystals_value.pivot_offset = _go_crystals_value.size * 0.5
+		tw.tween_property(_go_crystals_value, "scale", Vector2(1.38, 1.38), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(_go_crystals_value, "scale", Vector2.ONE, 0.18)
+	)
+
+
+func _run_post_game_transition(action: Callable) -> void:
+	AudioManager.play_ui_click()
+	if not SaveManager.ads_removed and GameManager.runs_since_interstitial >= 2:
+		GameManager.runs_since_interstitial = 0
+		AdManager.show_interstitial(action)
+	else:
+		action.call()
+
+
+# ---------------------------------------------------------------------------
+# BANNERS & ANIMATION HELPERS
+# ---------------------------------------------------------------------------
+
+func _sync_center_pivot(ctrl: Control) -> void:
+	if ctrl == null or not is_instance_valid(ctrl):
+		return
+	var target_size: Vector2 = ctrl.size
+	if target_size.x <= 1.0 or target_size.y <= 1.0:
+		target_size = ctrl.get_combined_minimum_size()
+	ctrl.pivot_offset = target_size * 0.5
+
+
+func _animate_menu_entrance() -> void:
+	if _menu_layout_box == null:
+		return
+	if _menu_entrance_tween != null and _menu_entrance_tween.is_valid():
+		_menu_entrance_tween.kill()
+	_menu_layout_box.modulate.a = 0.0
+	_sync_center_pivot(_menu_layout_box)
+	_sync_center_pivot.call_deferred(_menu_layout_box)
+	_menu_layout_box.scale = Vector2(0.97, 0.97)
+	_menu_entrance_tween = create_tween()
+	_menu_entrance_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_menu_entrance_tween.set_parallel(true)
+	_menu_entrance_tween.tween_property(_menu_layout_box, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_entrance_tween.tween_property(_menu_layout_box, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _animate_menu_crystals(target: int) -> void:
+	if _menu_crystals_label == null:
+		return
+	if not _menu_crystal_initialized:
+		_menu_crystal_initialized = true
+		_menu_crystal_display = target
+		_menu_crystals_label.text = "%d" % target
+		return
+	if target == _menu_crystal_display:
+		_menu_crystals_label.text = "%d" % target
+		return
+	if _menu_crystal_tween != null and _menu_crystal_tween.is_valid():
+		_menu_crystal_tween.kill()
+	var start_val: int = _menu_crystal_display
+	_menu_crystal_display = target
+	_sync_center_pivot(_menu_crystals_label)
+	_menu_crystal_tween = create_tween()
+	_menu_crystal_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_menu_crystal_tween.set_parallel(true)
+	_menu_crystal_tween.tween_method(func(v: float) -> void:
+		_menu_crystals_label.text = "%d" % int(round(v))
+	, float(start_val), float(target), 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_crystal_tween.tween_property(_menu_crystals_label, "scale", Vector2(1.18, 1.18), 0.11).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_menu_crystal_tween.tween_property(_menu_crystals_label, "modulate", Color(1.35, 1.25, 0.95, 1.0), 0.10)
+	_menu_crystal_tween.chain().set_parallel(true)
+	_menu_crystal_tween.tween_property(_menu_crystals_label, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_crystal_tween.tween_property(_menu_crystals_label, "modulate", Color.WHITE, 0.22)
+
+
+func _animate_hud_crystals(target: int) -> void:
+	if _hud_crystals_label == null:
+		return
+	if target <= 0 or target == _hud_crystal_display:
+		_hud_crystal_display = target
+		_hud_crystals_label.text = "%d" % target
+		return
+	if _hud_crystal_tween != null and _hud_crystal_tween.is_valid():
+		_hud_crystal_tween.kill()
+	var start_val: int = _hud_crystal_display
+	_hud_crystal_display = target
+	_sync_center_pivot(_hud_crystals_label)
+	_hud_crystal_tween = create_tween()
+	_hud_crystal_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_hud_crystal_tween.set_parallel(true)
+	_hud_crystal_tween.tween_method(func(v: float) -> void:
+		_hud_crystals_label.text = "%d" % int(round(v))
+	, float(start_val), float(target), 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_hud_crystal_tween.tween_property(_hud_crystals_label, "scale", Vector2(1.22, 1.22), 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_hud_crystal_tween.tween_property(_hud_crystals_label, "modulate", Color(1.4, 1.28, 0.92, 1.0), 0.08)
+	_hud_crystal_tween.chain().set_parallel(true)
+	_hud_crystal_tween.tween_property(_hud_crystals_label, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_hud_crystal_tween.tween_property(_hud_crystals_label, "modulate", Color.WHITE, 0.18)
+
+
+func _show_wave_banner(text: String, color: Color) -> void:
+	if _wave_banner_tween != null and _wave_banner_tween.is_valid():
+		_wave_banner_tween.kill()
+
+	_wave_banner.text = text
+	_wave_banner.add_theme_color_override("font_color", color.lightened(0.18))
+	_wave_banner.add_theme_color_override("font_shadow_color", Color(color.r, color.g, color.b, 0.45))
+	_wave_banner.visible = true
+
+	if _wave_banner_top_rule != null:
+		_wave_banner_top_rule.setup(color, true)
+	if _wave_banner_bot_rule != null:
+		_wave_banner_bot_rule.setup(color, false)
+
+	var anim_node: Control = _wave_banner_box if _wave_banner_box != null else _wave_banner
+	if _wave_banner_box != null:
+		var wb_key: String = "panel_topbar"
+		if color.r > 0.85 and color.g > 0.65:
+			wb_key = "panel_topbar_gold"
+		elif color.r > 0.85 and color.g < 0.45:
+			wb_key = "panel_topbar_pink"
+		_wave_banner_box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_wave_banner_box.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(wb_key, 40, 14, Color(1.0, 1.0, 1.0, 0.92)))
+
+	anim_node.visible = true
+	anim_node.modulate.a = 0.0
+	_sync_center_pivot(anim_node)
+	_sync_center_pivot.call_deferred(anim_node)
+	anim_node.scale = Vector2(0.80, 0.88)
+
+	_wave_banner_tween = create_tween()
+	_wave_banner_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_wave_banner_tween.set_parallel(true)
+	_wave_banner_tween.tween_property(anim_node, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_wave_banner_tween.tween_property(anim_node, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_wave_banner_tween.chain().tween_interval(0.85)
+	_wave_banner_tween.set_parallel(true)
+	_wave_banner_tween.tween_property(anim_node, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_wave_banner_tween.tween_property(anim_node, "scale", Vector2(1.06, 0.94), 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_wave_banner_tween.chain().tween_callback(func() -> void:
+		anim_node.visible = false
+		_wave_banner.visible = false
+	)
+
+
+func _show_boss_warning(wave: int) -> void:
+	var lbl: Label = _boss_banner.get_node("VBox/Title") as Label
+	var sub: Label = _boss_banner.get_node("VBox/Sub") as Label
+	lbl.text = "BOSS INCOMING"
+	sub.text = "WAVE %d  •  ORBITAL DREADNOUGHT" % wave
+	_boss_banner.visible = true
+	_boss_banner.modulate.a = 0.0
+	_sync_center_pivot(_boss_banner)
+	_sync_center_pivot.call_deferred(_boss_banner)
+	_boss_banner.scale = Vector2(1.12, 0.86)
+
+	var tw: Tween = create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_parallel(true)
+	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.18)
+	tw.tween_property(_boss_banner, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
+	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
+	tw.tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
+	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
+	tw.tween_interval(0.25)
+	tw.tween_property(_boss_banner, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(func() -> void: _boss_banner.visible = false)
+
+
+func _show_overlay(overlay: Control) -> void:
+	overlay.visible = true
+	overlay.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(overlay, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+	var content: Control = overlay.get_node_or_null("Center/Content") as Control
+	if content != null:
+		_sync_center_pivot(content)
+		_sync_center_pivot.call_deferred(content)
+		content.scale = Vector2(0.90, 0.90)
+		content.modulate.a = 0.0
+		var pop: Tween = create_tween()
+		pop.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		pop.set_parallel(true)
+		pop.tween_property(content, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		pop.tween_property(content, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _hide_overlay(overlay: Control) -> void:
+	overlay.visible = false
+
+
+func _start_play_button_pulse() -> void:
+	_stop_play_button_pulse()
+	_sync_center_pivot(_play_button)
+	_sync_center_pivot.call_deferred(_play_button)
+	_play_pulse_tween = create_tween()
+	_play_pulse_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_play_pulse_tween.set_loops()
+	_play_pulse_tween.tween_property(_play_button, "scale", Vector2(1.045, 1.045), 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_play_pulse_tween.tween_property(_play_button, "scale", Vector2.ONE, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _stop_play_button_pulse() -> void:
+	if _play_pulse_tween != null and _play_pulse_tween.is_valid():
+		_play_pulse_tween.kill()
+	if _play_button != null:
+		_play_button.scale = Vector2.ONE
+
+
+func _attach_button_juice(btn: Button, target: Control = null) -> void:
+	var anim_target: Control = target if target != null else btn
+	btn.button_down.connect(func() -> void:
+		if btn.disabled:
+			return
+		anim_target.pivot_offset = anim_target.size * 0.5
+		var tw: Tween = create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_property(anim_target, "scale", Vector2(0.95, 0.95), 0.07).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	)
+	btn.button_up.connect(func() -> void:
+		anim_target.pivot_offset = anim_target.size * 0.5
+		var tw: Tween = create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_property(anim_target, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	)
+
+
+# ---------------------------------------------------------------------------
+# PROCEDURAL UI CONSTRUCTION & STYLING
+# ---------------------------------------------------------------------------
+
+func _make_panel_style(bg: Color, border: Color, border_w: int, radius: int, pad_x: int, pad_y: int) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = UIStyle.make_glow_stylebox(bg, border, border_w, radius, pad_x, pad_y)
+	return sb
+
+
+func _style_button(btn: Button, accent: Color, filled: bool = false, font_size: int = 30, radius: int = 20) -> void:
+	if btn is UIStyle.GlowButton:
+		var gb: UIStyle.GlowButton = btn as UIStyle.GlowButton
+		gb.setup_style(accent, filled, font_size, radius, 24, 14, 20.0 if filled else 14.0, 0.48 if filled else 0.28)
+		_attach_button_juice(btn)
+		return
+
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.add_theme_font_override("font", UIStyle.font_display_extrabold() if filled else UIStyle.font_display_bold())
+	btn.add_theme_font_size_override("font_size", font_size)
+
+	var normal_bg: Color = accent if filled else Color(accent.r * 0.14, accent.g * 0.14, accent.b * 0.18, 0.92)
+	var hover_bg: Color = accent.lightened(0.14) if filled else Color(accent.r * 0.24, accent.g * 0.24, accent.b * 0.28, 0.96)
+	var press_bg: Color = accent.darkened(0.15) if filled else Color(accent.r * 0.34, accent.g * 0.34, accent.b * 0.36, 1.0)
+	var disabled_bg: Color = Color(0.10, 0.12, 0.18, 0.72)
+
+	var txt_col: Color = Color("#050914") if filled else UIStyle.COL_TEXT_BRIGHT
+	btn.add_theme_color_override("font_color", txt_col)
+	btn.add_theme_color_override("font_hover_color", txt_col)
+	btn.add_theme_color_override("font_pressed_color", txt_col)
+	btn.add_theme_color_override("font_disabled_color", Color(0.48, 0.54, 0.66, 0.72))
+
+	var glow_col: Color = Color(accent.r, accent.g, accent.b, 0.38 if filled else 0.16)
+	btn.add_theme_stylebox_override("normal", UIStyle.make_glow_stylebox(normal_bg, accent, 0 if filled else 2, radius, 22, 14, glow_col, 16 if filled else 10))
+	btn.add_theme_stylebox_override("hover", UIStyle.make_glow_stylebox(hover_bg, accent.lightened(0.2), 0 if filled else 2, radius, 22, 14, Color(accent.r, accent.g, accent.b, 0.52), 20))
+	btn.add_theme_stylebox_override("pressed", UIStyle.make_glow_stylebox(press_bg, accent, 0 if filled else 2, radius, 22, 14, glow_col, 10))
+	btn.add_theme_stylebox_override("disabled", UIStyle.make_glow_stylebox(disabled_bg, Color(0.24, 0.28, 0.40, 0.45), 1, radius, 22, 14))
+	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_attach_button_juice(btn)
+
+
+func _build_ui() -> void:
+	UIStyle.init_fonts()
+	_build_vignette()
+	_build_hud()
+	_build_banners()
+	_build_main_menu()
+	_build_upgrade_overlay()
+	_build_pause_overlay()
+	_build_revive_overlay()
+	_build_gameover_overlay()
+
+
+func _build_vignette() -> void:
+	_vignette_rect = ColorRect.new()
+	_vignette_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader: Shader = Shader.new()
+	shader.code = DANGER_VIGNETTE_SHADER
+	_vignette_mat = ShaderMaterial.new()
+	_vignette_mat.shader = shader
+	_vignette_mat.set_shader_parameter("intensity", 0.0)
+	_vignette_rect.material = _vignette_mat
+	_ui_layer.add_child(_vignette_rect)
+
+
+func _build_hud() -> void:
+	_hud_root = Control.new()
+	_hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ui_layer.add_child(_hud_root)
+
+	_hud_top_margin = MarginContainer.new()
+	_hud_top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_hud_top_margin.offset_bottom = 300.0
+	_hud_top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_top_margin.add_theme_constant_override("margin_left", 32)
+	_hud_top_margin.add_theme_constant_override("margin_right", 32)
+	_hud_top_margin.add_theme_constant_override("margin_top", 44)
+	_hud_root.add_child(_hud_top_margin)
+
+	var top_stack: VBoxContainer = VBoxContainer.new()
+	top_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stack.add_theme_constant_override("separation", 16)
+	_hud_top_margin.add_child(top_stack)
+
+	var top_row: HBoxContainer = HBoxContainer.new()
+	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_row.add_theme_constant_override("separation", 16)
+	top_stack.add_child(top_row)
+
+	# Wave Telemetry Module (Pixel topbar frame — clearly non-clickable)
+	var wave_panel: PanelContainer = PanelContainer.new()
+	wave_panel.custom_minimum_size = Vector2(268.0, 82.0)
+	wave_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wave_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wave_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 18, 10, Color(0.92, 0.96, 1.0, 0.92)))
+	top_row.add_child(wave_panel)
+
+	var wave_v: VBoxContainer = VBoxContainer.new()
+	wave_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	wave_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wave_v.add_theme_constant_override("separation", 6)
+	wave_panel.add_child(wave_v)
+
+	var wave_hdr: HBoxContainer = HBoxContainer.new()
+	wave_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wave_hdr.add_theme_constant_override("separation", 8)
+	wave_v.add_child(wave_hdr)
+
+	wave_hdr.add_child(UIIcons.make_icon_rect("wave", 26, COL_CYAN))
+
+	_hud_wave_label = Label.new()
+	_hud_wave_label.text = "WAVE 1"
+	UIStyle.apply_display_font(_hud_wave_label, 24, COL_CYAN, false)
+	wave_hdr.add_child(_hud_wave_label)
+
+	_hud_wave_bar = _make_progress_bar(COL_CYAN, 16.0)
+	wave_v.add_child(_hud_wave_bar)
+
+	# Center Score Telemetry (Clean borderless HUD numerals)
+	var score_box: VBoxContainer = VBoxContainer.new()
+	score_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	score_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	score_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_box.add_theme_constant_override("separation", 2)
+	top_row.add_child(score_box)
+
+	var score_title: Label = Label.new()
+	score_title.text = "SCORE"
+	score_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_label_font(score_title, 16, UIStyle.COL_TEXT_SUB, true)
+	score_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
+	score_title.add_theme_constant_override("shadow_offset_x", 0)
+	score_title.add_theme_constant_override("shadow_offset_y", 2)
+	score_box.add_child(score_title)
+
+	_hud_score_label = Label.new()
+	_hud_score_label.text = "00000"
+	_hud_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_hud_score_label, 38, UIStyle.COL_TEXT_BRIGHT, true)
+	_hud_score_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.72))
+	_hud_score_label.add_theme_constant_override("shadow_offset_x", 0)
+	_hud_score_label.add_theme_constant_override("shadow_offset_y", 3)
+	_hud_score_label.add_theme_constant_override("shadow_outline_size", 8)
+	score_box.add_child(_hud_score_label)
+
+	# Right Crystal Telemetry (Pixel gold topbar frame) + Pixel Pause Tile Button
+	var cry_panel: PanelContainer = PanelContainer.new()
+	cry_panel.custom_minimum_size = Vector2(170.0, 82.0)
+	cry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cry_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	cry_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 16, 10, Color(0.96, 0.96, 1.0, 0.92)))
+	top_row.add_child(cry_panel)
+
+	var cry_h: HBoxContainer = HBoxContainer.new()
+	cry_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	cry_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cry_h.add_theme_constant_override("separation", 8)
+	cry_panel.add_child(cry_h)
+
+	cry_h.add_child(UIIcons.make_icon_rect("crystal", 28, COL_GOLD))
+
+	_hud_crystals_label = Label.new()
+	_hud_crystals_label.text = "0"
+	_hud_crystals_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hud_crystals_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_hud_crystals_label, 28, COL_GOLD, false)
+	cry_h.add_child(_hud_crystals_label)
+
+	var pause_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	pause_btn.text = ""
+	pause_btn.custom_minimum_size = Vector2(82.0, 82.0)
+	pause_btn.setup_icon_sprite_button("pause", 78, COL_CYAN)
+	_attach_button_juice(pause_btn)
+	pause_btn.pressed.connect(_open_pause_menu)
+	top_row.add_child(pause_btn)
+
+	# Boss HP Bar (hidden until Boss spawns)
+	var boss_glass: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	boss_glass.visible = false
+	boss_glass.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_glass.configure_pixel("panel_topbar_pink", 24, 14, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.28), 18)
+	_hud_boss_box = boss_glass
+	top_stack.add_child(_hud_boss_box)
+
+	var boss_v: VBoxContainer = VBoxContainer.new()
+	boss_v.add_theme_constant_override("separation", 8)
+	_hud_boss_box.add_child(boss_v)
+
+	var boss_hdr: HBoxContainer = HBoxContainer.new()
+	boss_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+	boss_hdr.add_theme_constant_override("separation", 10)
+	boss_v.add_child(boss_hdr)
+
+	boss_hdr.add_child(UIIcons.make_icon_rect("skull", 26, COL_MAGENTA))
+
+	var boss_lbl: Label = Label.new()
+	boss_lbl.text = "BOSS  •  ORBITAL DREADNOUGHT"
+	boss_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(boss_lbl, 19, COL_GOLD, false)
+	boss_hdr.add_child(boss_lbl)
+
+	var boss_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	boss_bar.setup_bar(Color("#D61C63"), Color("#FF5A9C"), 22.0, true, false, "bar_fill_pink")
+	boss_bar.set_trail_key("bar_fill_gold")
+	boss_bar.value = 100.0
+	boss_bar.snap_trail_to_value()
+	_hud_boss_bar = boss_bar
+	boss_v.add_child(_hud_boss_bar)
+
+	# Bottom HP bar + Active upgrades strip + Overdrive Controls
+	_hud_bottom_margin = MarginContainer.new()
+	_hud_bottom_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_hud_bottom_margin.offset_top = -380.0
+	_hud_bottom_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_bottom_margin.add_theme_constant_override("margin_left", 32)
+	_hud_bottom_margin.add_theme_constant_override("margin_right", 32)
+	_hud_bottom_margin.add_theme_constant_override("margin_bottom", 46)
+	_hud_root.add_child(_hud_bottom_margin)
+
+	var bottom_v: VBoxContainer = VBoxContainer.new()
+	bottom_v.alignment = BoxContainer.ALIGNMENT_END
+	bottom_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_v.add_theme_constant_override("separation", 16)
+	_hud_bottom_margin.add_child(bottom_v)
+
+	# Overdrive Action Controls (Ready Button / Boss AD Button / Active Drain Bar)
+	var od_center: CenterContainer = CenterContainer.new()
+	od_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_v.add_child(od_center)
+
+	var od_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	od_btn.text = "OVERDRIVE"
+	od_btn.custom_minimum_size = Vector2(460.0, 84.0)
+	od_btn.visible = false
+	od_btn.setup_style(COL_MAGENTA, true, 30, 24, 28, 14, 22.0, 0.50, "bolt", 34, "btn_pink")
+	_attach_button_juice(od_btn)
+	od_btn.pressed.connect(_on_overdrive_btn_pressed)
+	_overdrive_btn = od_btn
+	od_center.add_child(_overdrive_btn)
+
+	var boss_od_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	boss_od_btn.text = "INSTANT OVERDRIVE (AD)"
+	boss_od_btn.custom_minimum_size = Vector2(540.0, 74.0)
+	boss_od_btn.visible = false
+	boss_od_btn.setup_style(COL_GOLD, false, 22, 20, 24, 12, 16.0, 0.32, "bolt", 28, "panel_topbar_gold")
+	_attach_button_juice(boss_od_btn)
+	boss_od_btn.pressed.connect(_on_boss_overdrive_ad_pressed)
+	_boss_overdrive_ad_btn = boss_od_btn
+	od_center.add_child(_boss_overdrive_ad_btn)
+
+	var od_box: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	od_box.custom_minimum_size = Vector2(560.0, 78.0)
+	od_box.visible = false
+	od_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	od_box.configure_pixel("panel_topbar_pink", 24, 12, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.34), 18)
+	_overdrive_active_box = od_box
+	od_center.add_child(_overdrive_active_box)
+
+	var od_v: VBoxContainer = VBoxContainer.new()
+	od_v.add_theme_constant_override("separation", 8)
+	_overdrive_active_box.add_child(od_v)
+
+	var od_hdr: HBoxContainer = HBoxContainer.new()
+	od_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+	od_hdr.add_theme_constant_override("separation", 8)
+	od_v.add_child(od_hdr)
+
+	od_hdr.add_child(UIIcons.make_icon_rect("bolt", 26, COL_GOLD))
+
+	_overdrive_active_label = Label.new()
+	_overdrive_active_label.text = "OVERDRIVE BEAM  4.0s"
+	_overdrive_active_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_overdrive_active_label, 20, COL_GOLD, false)
+	od_hdr.add_child(_overdrive_active_label)
+
+	var od_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	od_bar.setup_bar(COL_MAGENTA, COL_GOLD, 18.0, false, false, "bar_fill_pink")
+	od_bar.value = 100.0
+	_overdrive_active_bar = od_bar
+	od_v.add_child(_overdrive_active_bar)
+
+	# Active Upgrades Multiplier Strip
+	_hud_upgrades_bar = HFlowContainer.new()
+	_hud_upgrades_bar.alignment = FlowContainer.ALIGNMENT_CENTER
+	_hud_upgrades_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_upgrades_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_upgrades_bar.add_theme_constant_override("h_separation", 10)
+	_hud_upgrades_bar.add_theme_constant_override("v_separation", 8)
+	bottom_v.add_child(_hud_upgrades_bar)
+
+	# Core HP Bar Module (Pixel Frame + Pixel Bar + Delayed Damage Trail)
+	_hud_hp_panel = UIStyle.GlassPanel.new()
+	_hud_hp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_hp_panel.configure_pixel("panel_topbar", 24, 16, Color(0.0, 0.94, 1.0, 0.16), 14)
+	bottom_v.add_child(_hud_hp_panel)
+
+	var hp_v: VBoxContainer = VBoxContainer.new()
+	hp_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_v.add_theme_constant_override("separation", 10)
+	_hud_hp_panel.add_child(hp_v)
+
+	var hp_hdr: HBoxContainer = HBoxContainer.new()
+	hp_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hp_hdr.add_theme_constant_override("separation", 10)
+	hp_v.add_child(hp_hdr)
+
+	_hud_hp_icon = UIIcons.make_icon_rect("shield", 28, Color.WHITE)
+	hp_hdr.add_child(_hud_hp_icon)
+
+	var hp_tag: Label = Label.new()
+	hp_tag.text = "CORE HP"
+	hp_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_label_font(hp_tag, 18, UIStyle.COL_TEXT_SUB, true)
+	hp_hdr.add_child(hp_tag)
+
+	_hud_hp_label = Label.new()
+	_hud_hp_label.text = "100 / 100"
+	_hud_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UIStyle.apply_display_font(_hud_hp_label, 24, UIStyle.COL_TEXT_BRIGHT, false)
+	hp_hdr.add_child(_hud_hp_label)
+
+	var hp_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	hp_bar.setup_bar(Color("#00A8E8"), Color("#3BF7B0"), 26.0, true, true, "bar_fill_green")
+	hp_bar.set_trail_key("bar_fill_pink")
+	hp_bar.value = 100.0
+	hp_bar.snap_trail_to_value()
+	_hud_hp_bar = hp_bar
+	hp_v.add_child(_hud_hp_bar)
+
+
+func _build_banners() -> void:
+	# Sleek Holographic Wave Banner Overlay (Non-blocking, purely visual)
+	_wave_banner_box = PanelContainer.new()
+	_wave_banner_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_wave_banner_box.offset_left = -360.0
+	_wave_banner_box.offset_right = 360.0
+	_wave_banner_box.offset_top = 312.0
+	_wave_banner_box.offset_bottom = 420.0
+	_wave_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_banner_box.visible = false
+	_ui_layer.add_child(_wave_banner_box)
+
+	var wb_v: VBoxContainer = VBoxContainer.new()
+	wb_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	wb_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_v.add_theme_constant_override("separation", 8)
+	_wave_banner_box.add_child(wb_v)
+
+	_wave_banner_top_rule = UIStyle.AccentDivider.new()
+	_wave_banner_top_rule.setup(COL_CYAN, true)
+	wb_v.add_child(_wave_banner_top_rule)
+
+	_wave_banner = Label.new()
+	_wave_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_wave_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_wave_banner, 52, COL_CYAN, true)
+	_wave_banner.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.10, 0.92))
+	_wave_banner.add_theme_constant_override("outline_size", 8)
+	_wave_banner.add_theme_color_override("font_shadow_color", Color(0.0, 0.90, 1.0, 0.45))
+	_wave_banner.add_theme_constant_override("shadow_offset_x", 0)
+	_wave_banner.add_theme_constant_override("shadow_offset_y", 0)
+	_wave_banner.add_theme_constant_override("shadow_outline_size", 22)
+	_wave_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_banner.visible = false
+	wb_v.add_child(_wave_banner)
+
+	_wave_banner_bot_rule = UIStyle.AccentDivider.new()
+	_wave_banner_bot_rule.setup(COL_CYAN, false)
+	wb_v.add_child(_wave_banner_bot_rule)
+
+	# Boss Warning Banner (Pixel corner-bracket popup frame!)
+	var boss_b: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	boss_b.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	boss_b.offset_left = -420.0
+	boss_b.offset_right = 420.0
+	boss_b.offset_top = 304.0
+	boss_b.offset_bottom = 468.0
+	boss_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_b.visible = false
+	boss_b.configure_pixel("panel_popup_pink", 36, 26, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.36), 24)
+	_boss_banner = boss_b
+	_ui_layer.add_child(_boss_banner)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.name = "VBox"
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_theme_constant_override("separation", 8)
+	_boss_banner.add_child(vb)
+
+	var t: Label = Label.new()
+	t.name = "Title"
+	t.text = "BOSS INCOMING"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(t, 46, COL_MAGENTA.lightened(0.12), true)
+	t.add_theme_color_override("font_shadow_color", Color(1.0, 0.18, 0.52, 0.48))
+	t.add_theme_constant_override("shadow_offset_x", 0)
+	t.add_theme_constant_override("shadow_offset_y", 0)
+	t.add_theme_constant_override("shadow_outline_size", 18)
+	vb.add_child(t)
+
+	var s: Label = Label.new()
+	s.name = "Sub"
+	s.text = "ORBITAL DREADNOUGHT"
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_label_font(s, 21, COL_GOLD, true)
+	vb.add_child(s)
+
+
+func _build_main_menu() -> void:
+	_menu_root = Control.new()
+	_menu_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ui_layer.add_child(_menu_root)
+
+	_menu_outer_margin = MarginContainer.new()
+	_menu_outer_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_menu_outer_margin.add_theme_constant_override("margin_left", 32)
+	_menu_outer_margin.add_theme_constant_override("margin_right", 32)
+	_menu_outer_margin.add_theme_constant_override("margin_top", 48)
+	_menu_outer_margin.add_theme_constant_override("margin_bottom", 46)
+	_menu_root.add_child(_menu_outer_margin)
+
+	var layout: VBoxContainer = VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 24)
+	_menu_layout_box = layout
+	_menu_outer_margin.add_child(layout)
+
+	# Top Bar: Left = Non-clickable Telemetry Strip | Right = Distinct Clickable Utility Buttons
+	var top_bar: HBoxContainer = HBoxContainer.new()
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.add_theme_constant_override("separation", 16)
+	layout.add_child(top_bar)
+
+	var telemetry_strip: PanelContainer = PanelContainer.new()
+	telemetry_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	telemetry_strip.custom_minimum_size = Vector2(0.0, 70.0)
+	telemetry_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	telemetry_strip.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	telemetry_strip.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 22, 10, Color(0.88, 0.94, 1.0, 0.88)))
+	top_bar.add_child(telemetry_strip)
+
+	var tel_h: HBoxContainer = HBoxContainer.new()
+	tel_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	tel_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tel_h.add_theme_constant_override("separation", 18)
+	telemetry_strip.add_child(tel_h)
+
+	# Crystal Wallet Readout (Non-clickable)
+	var cry_group: HBoxContainer = HBoxContainer.new()
+	cry_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	cry_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cry_group.add_theme_constant_override("separation", 8)
+	tel_h.add_child(cry_group)
+
+	cry_group.add_child(UIIcons.make_icon_rect("crystal", 30, COL_GOLD))
+
+	_menu_crystals_label = Label.new()
+	_menu_crystals_label.text = "0"
+	UIStyle.apply_display_font(_menu_crystals_label, 28, COL_GOLD, false)
+	cry_group.add_child(_menu_crystals_label)
+
+	# Hairline vertical divider separating Crystal wallet from Best Wave record
+	var v_div: ColorRect = ColorRect.new()
+	v_div.custom_minimum_size = Vector2(2.0, 32.0)
+	v_div.color = Color(0.34, 0.46, 0.68, 0.36)
+	v_div.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v_div.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tel_h.add_child(v_div)
+
+	# Best Wave Readout (Non-clickable)
+	var best_group: HBoxContainer = HBoxContainer.new()
+	best_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	best_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	best_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	best_group.add_theme_constant_override("separation", 10)
+	tel_h.add_child(best_group)
+
+	best_group.add_child(UIIcons.make_icon_rect("core", 28, COL_CYAN))
+
+	var best_stack: VBoxContainer = VBoxContainer.new()
+	best_stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	best_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	best_stack.add_theme_constant_override("separation", 0)
+	best_group.add_child(best_stack)
+
+	var best_tag: Label = Label.new()
+	best_tag.text = "BEST RECORD"
+	UIStyle.apply_label_font(best_tag, 12, UIStyle.COL_TEXT_DIM, true)
+	best_stack.add_child(best_tag)
+
+	_menu_best_label = Label.new()
+	_menu_best_label.text = "WAVE 0"
+	UIStyle.apply_display_font(_menu_best_label, 22, COL_CYAN, false)
+	best_stack.add_child(_menu_best_label)
+
+	# Clickable Utility Buttons Cluster (Pixel buttons + Pixel Icons)
+	var util_row: HBoxContainer = HBoxContainer.new()
+	util_row.add_theme_constant_override("separation", 12)
+	top_bar.add_child(util_row)
+
+	var sfx_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	sfx_btn.text = "SFX ON"
+	sfx_btn.custom_minimum_size = Vector2(158.0, 70.0)
+	sfx_btn.setup_style(COL_CYAN, false, 18, 16, 14, 10, 12.0, 0.24, "sound_on", 26, "panel_topbar")
+	_attach_button_juice(sfx_btn)
+	sfx_btn.pressed.connect(func() -> void:
+		SaveManager.set_sound_enabled(not SaveManager.sound_enabled)
+		AudioManager.play_ui_click()
+	)
+	_menu_sound_btn = sfx_btn
+	util_row.add_child(_menu_sound_btn)
+
+	var ads_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	ads_btn.text = "REMOVE ADS"
+	ads_btn.custom_minimum_size = Vector2(218.0, 70.0)
+	ads_btn.setup_style(COL_GOLD, false, 18, 16, 14, 10, 14.0, 0.28, "no_ads", 26, "panel_topbar_gold")
+	_attach_button_juice(ads_btn)
+	ads_btn.pressed.connect(func() -> void:
+		AdManager.purchase_remove_ads()
+		_refresh_settings_ui()
+	)
+	_menu_remove_ads_btn = ads_btn
+	util_row.add_child(_menu_remove_ads_btn)
+
+	# Hero Title Block (Balanced Vertical Rhythm)
+	var title_pad: Control = Control.new()
+	title_pad.custom_minimum_size = Vector2(0.0, 16.0)
+	title_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(title_pad)
+
+	var title_box: VBoxContainer = VBoxContainer.new()
+	title_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_box.add_theme_constant_override("separation", 12)
+	layout.add_child(title_box)
+
+	var main_title: Label = Label.new()
+	main_title.text = "ORBIT CORE"
+	main_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(main_title, 82, Color("#24F4FF"), true)
+	main_title.add_theme_color_override("font_outline_color", Color(0.015, 0.18, 0.30, 0.96))
+	main_title.add_theme_constant_override("outline_size", 10)
+	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.88, 1.0, 0.38))
+	main_title.add_theme_constant_override("shadow_offset_x", 0)
+	main_title.add_theme_constant_override("shadow_offset_y", 0)
+	main_title.add_theme_constant_override("shadow_outline_size", 28)
+	title_box.add_child(main_title)
+
+	var title_rule_center: CenterContainer = CenterContainer.new()
+	title_rule_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_box.add_child(title_rule_center)
+
+	var title_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	title_rule.custom_minimum_size = Vector2(460.0, 12.0)
+	title_rule.setup(COL_CYAN, true)
+	title_rule_center.add_child(title_rule)
+
+	var subtitle: Label = Label.new()
+	subtitle.text = "DRAG TO ORBIT  •  AUTO-FIRE DEFENSE"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_body_font(subtitle, 24, UIStyle.COL_TEXT_SUB, true)
+	title_box.add_child(subtitle)
+
+	# Open center window so the live glowing Core shines freely!
+	var center_spacer: Control = Control.new()
+	center_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layout.add_child(center_spacer)
+
+	# Dominant Breathing Hero PLAY Button (Row 1 large cyan pixel button!)
+	var play_center: CenterContainer = CenterContainer.new()
+	layout.add_child(play_center)
+
+	var play_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	play_btn.text = "PLAY"
+	play_btn.custom_minimum_size = Vector2(520.0, 118.0)
+	play_btn.setup_style(COL_CYAN, true, 44, 30, 36, 18, 24.0, 0.52, "play", 34, "btn_cyan")
+	play_btn.add_theme_constant_override("h_separation", 18)
+	_attach_button_juice(play_btn)
+	play_btn.pressed.connect(_start_new_run)
+	_play_button = play_btn
+	play_center.add_child(_play_button)
+
+	# Permanent Meta-Upgrades Shop Dock (Row 2 ornate cyan pixel popup panel!)
+	var shop_panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	shop_panel.configure_pixel("panel_popup_cyan", 28, 26, Color(0.0, 0.94, 1.0, 0.20), 20)
+	layout.add_child(shop_panel)
+
+	var shop_v: VBoxContainer = VBoxContainer.new()
+	shop_v.add_theme_constant_override("separation", 16)
+	shop_panel.add_child(shop_v)
+
+	var shop_hdr_row: HBoxContainer = HBoxContainer.new()
+	shop_hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	shop_hdr_row.add_theme_constant_override("separation", 16)
+	shop_v.add_child(shop_hdr_row)
+
+	var shop_rule_l: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	shop_rule_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_rule_l.setup(COL_GOLD, false)
+	shop_hdr_row.add_child(shop_rule_l)
+
+	var shop_hdr: Label = Label.new()
+	shop_hdr.text = "PERMANENT UPGRADES"
+	shop_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(shop_hdr, 22, COL_GOLD, false)
+	shop_hdr_row.add_child(shop_hdr)
+
+	var shop_rule_r: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	shop_rule_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	shop_rule_r.setup(COL_GOLD, false)
+	shop_hdr_row.add_child(shop_rule_r)
+
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 16)
+	shop_v.add_child(grid)
+
+	var upgrade_order: Array[String] = ["damage", "fire_rate", "max_hp", "crystal_gain"]
+	var upgrade_colors: Dictionary = {
+		"damage": COL_MAGENTA,
+		"fire_rate": COL_CYAN,
+		"max_hp": Color("#4DFF9E"),
+		"crystal_gain": COL_GOLD,
+	}
+	var upgrade_card_keys: Dictionary = {
+		"damage": "card_pink",
+		"fire_rate": "card_cyan",
+		"max_hp": "card_green",
+		"crystal_gain": "card_gold",
+	}
+	var upgrade_slot_keys: Dictionary = {
+		"damage": "slot_pink",
+		"fire_rate": "slot_cyan",
+		"max_hp": "slot_green",
+		"crystal_gain": "slot_gold",
+	}
+
+	for uid: String in upgrade_order:
+		var cfg: Dictionary = SaveManager.META_CONFIG[uid] as Dictionary
+		var accent: Color = upgrade_colors[uid] as Color
+		var c_key: String = str(upgrade_card_keys[uid])
+		var s_key: String = str(upgrade_slot_keys[uid])
+
+		var tile: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tile.configure_pixel(c_key, 22, 18, Color(accent.r, accent.g, accent.b, 0.22), 14)
+		grid.add_child(tile)
+
+		var tv: VBoxContainer = VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 12)
+		tile.add_child(tv)
+
+		var header_row: HBoxContainer = HBoxContainer.new()
+		header_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		header_row.add_theme_constant_override("separation", 12)
+		tv.add_child(header_row)
+
+		# Pixel Icon Slot (extracted directly from Row 3 cards!) + Row 4 Pixel Icon
+		var icon_badge: PanelContainer = PanelContainer.new()
+		icon_badge.custom_minimum_size = Vector2(54.0, 54.0)
+		icon_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		icon_badge.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(s_key, 10, 10))
+		header_row.add_child(icon_badge)
+
+		var icon_rect: TextureRect = UIIcons.make_icon_rect(uid, 32, Color.WHITE)
+		icon_badge.add_child(icon_rect)
+
+		var title_stat_v: VBoxContainer = VBoxContainer.new()
+		title_stat_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_stat_v.alignment = BoxContainer.ALIGNMENT_CENTER
+		title_stat_v.add_theme_constant_override("separation", 2)
+		header_row.add_child(title_stat_v)
+
+		var name_lbl: Label = Label.new()
+		name_lbl.text = str(cfg["title"])
+		UIStyle.apply_display_font(name_lbl, 21, UIStyle.COL_TEXT_BRIGHT, false)
+		title_stat_v.add_child(name_lbl)
+
+		var stat_lbl: Label = Label.new()
+		stat_lbl.text = "%s / LV" % str(cfg["short_stat"])
+		UIStyle.apply_body_font(stat_lbl, 18, UIStyle.COL_TEXT_SUB, true)
+		title_stat_v.add_child(stat_lbl)
+
+		var lv_lbl: Label = Label.new()
+		lv_lbl.text = "LV 0/10"
+		lv_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		UIStyle.apply_label_font(lv_lbl, 17, accent, true)
+		header_row.add_child(lv_lbl)
+
+		# 10-Segment Pixel Level Pip Bar
+		var pips: UIStyle.LevelPips = UIStyle.LevelPips.new()
+		pips.set_state(0, int(cfg["max_level"]), accent, false, false)
+		tv.add_child(pips)
+
+		# Row 1 Pixel Price / Buy CTA Button
+		var buy_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		buy_btn.text = "25"
+		buy_btn.custom_minimum_size = Vector2(0.0, 56.0)
+		buy_btn.setup_style(accent, false, 22, 14, 16, 10, 14.0, 0.30, "crystal", 24)
+		_attach_button_juice(buy_btn)
+		buy_btn.pressed.connect(func() -> void:
+			if SaveManager.buy_meta_upgrade(uid):
+				AudioManager.play_upgrade_buy()
+		)
+		tv.add_child(buy_btn)
+
+		_meta_cards[uid] = {
+			"level": lv_lbl,
+			"button": buy_btn,
+			"tile": tile,
+			"pips": pips,
+			"icon_badge": icon_badge,
+			"icon_rect": icon_rect,
+			"name": name_lbl,
+			"stat": stat_lbl,
+			"accent": accent,
+			"card_key": c_key,
+			"slot_key": s_key,
+		}
+
+
+func _build_upgrade_overlay() -> void:
+	_upgrade_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_upgrade_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_upgrade_overlay.add_child(center)
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.name = "Content"
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 24)
+	center.add_child(content)
+
+	var hdr_v: VBoxContainer = VBoxContainer.new()
+	hdr_v.alignment = BoxContainer.ALIGNMENT_CENTER
+	hdr_v.add_theme_constant_override("separation", 8)
+	content.add_child(hdr_v)
+
+	var badge_center: CenterContainer = CenterContainer.new()
+	hdr_v.add_child(badge_center)
+
+	var badge_pill: PanelContainer = PanelContainer.new()
+	badge_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	badge_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 26, 12))
+	badge_center.add_child(badge_pill)
+
+	var badge: Label = Label.new()
+	badge.text = "WAVE CLEARED"
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(badge, 20, COL_GOLD, false)
+	badge_pill.add_child(badge)
+
+	var title: Label = Label.new()
+	title.text = "CHOOSE UPGRADE"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(title, 48, UIStyle.COL_TEXT_BRIGHT, true)
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.86, 1.0, 0.30))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 18)
+	hdr_v.add_child(title)
+
+	var div_center: CenterContainer = CenterContainer.new()
+	hdr_v.add_child(div_center)
+	var upg_div: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	upg_div.custom_minimum_size = Vector2(420.0, 12.0)
+	upg_div.setup(COL_CYAN, true)
+	div_center.add_child(upg_div)
+
+	_upgrade_cards_box = VBoxContainer.new()
+	_upgrade_cards_box.add_theme_constant_override("separation", 18)
+	content.add_child(_upgrade_cards_box)
+
+	var reroll_center: CenterContainer = CenterContainer.new()
+	content.add_child(reroll_center)
+
+	var reroll_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	reroll_btn.text = "REROLL (AD)"
+	reroll_btn.custom_minimum_size = Vector2(380.0, 78.0)
+	reroll_btn.setup_style(COL_GOLD, false, 24, 20, 26, 12, 16.0, 0.32, "reroll", 26)
+	_attach_button_juice(reroll_btn)
+	reroll_btn.pressed.connect(_on_reroll_pressed)
+	_reroll_button = reroll_btn
+	reroll_center.add_child(_reroll_button)
+
+
+func _build_pause_overlay() -> void:
+	_pause_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_pause_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_overlay.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(700.0, 0.0)
+	panel.configure_pixel("panel_popup_cyan", 48, 46, Color(0.0, 0.94, 1.0, 0.28), 26)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 18)
+	panel.add_child(vb)
+
+	# Pause Header with Pixel Pause Emblem
+	var hdr_row: HBoxContainer = HBoxContainer.new()
+	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hdr_row.add_theme_constant_override("separation", 14)
+	vb.add_child(hdr_row)
+
+	hdr_row.add_child(UIIcons.make_icon_rect("pause", 44, Color.WHITE))
+
+	var title: Label = Label.new()
+	title.text = "PAUSED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(title, 48, COL_CYAN, true)
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.88, 1.0, 0.36))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 18)
+	hdr_row.add_child(title)
+
+	var hdr_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	hdr_rule.setup(COL_CYAN, true)
+	vb.add_child(hdr_rule)
+
+	var top_gap: Control = Control.new()
+	top_gap.custom_minimum_size = Vector2(0.0, 6.0)
+	vb.add_child(top_gap)
+
+	# Dominant Primary CTA: RESUME (Row 1 large cyan pixel button!)
+	var resume_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	resume_btn.text = "RESUME"
+	resume_btn.custom_minimum_size = Vector2(0.0, 96.0)
+	resume_btn.setup_style(COL_CYAN, true, 32, 22, 28, 16, 22.0, 0.50, "play", 30, "btn_cyan")
+	resume_btn.add_theme_constant_override("h_separation", 14)
+	_attach_button_juice(resume_btn)
+	resume_btn.pressed.connect(_close_pause_menu)
+	vb.add_child(resume_btn)
+
+	# Secondary Controls: SOUND & RESTART
+	var sound_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	sound_btn.text = "SOUND: ON"
+	sound_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	sound_btn.setup_style(COL_GOLD, false, 24, 18, 22, 12, 14.0, 0.24, "sound_on", 28, "panel_topbar_gold")
+	_attach_button_juice(sound_btn)
+	sound_btn.pressed.connect(func() -> void:
+		SaveManager.set_sound_enabled(not SaveManager.sound_enabled)
+		AudioManager.play_ui_click()
+	)
+	_pause_sound_btn = sound_btn
+	vb.add_child(_pause_sound_btn)
+
+	var restart_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	restart_btn.text = "RESTART"
+	restart_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	restart_btn.setup_style(COL_PURPLE, false, 24, 18, 22, 12, 14.0, 0.24, "restart", 26, "btn_dark_purple")
+	_attach_button_juice(restart_btn)
+	restart_btn.pressed.connect(_start_new_run)
+	vb.add_child(restart_btn)
+
+	# Cautionary Separation Before Destructive Action
+	var danger_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	danger_rule.setup(Color(1.0, 0.30, 0.48, 0.55), false)
+	vb.add_child(danger_rule)
+
+	# Destructive Exit Action: MAIN MENU (Distinct Cautionary Crimson-Pink Pixel Frame)
+	var menu_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	menu_btn.text = "MAIN MENU"
+	menu_btn.custom_minimum_size = Vector2(0.0, 68.0)
+	menu_btn.setup_style(UIStyle.COL_DANGER_SOFT, false, 22, 18, 22, 12, 12.0, 0.22, "home", 24, "panel_topbar_pink")
+	menu_btn.set_custom_colors(Color("#FFA6BC"), UIStyle.COL_DANGER_SOFT)
+	_attach_button_juice(menu_btn)
+	menu_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_show_main_menu()
+	)
+	vb.add_child(menu_btn)
+
+
+func _build_revive_overlay() -> void:
+	_revive_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_revive_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_revive_overlay.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(760.0, 0.0)
+	panel.configure_pixel("panel_popup_pink", 48, 46, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.34), 28)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 20)
+	panel.add_child(vb)
+
+	var title: Label = Label.new()
+	title.text = "CORE BREACHED"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(title, 44, COL_MAGENTA.lightened(0.14), true)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.18, 0.50, 0.45))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 18)
+	vb.add_child(title)
+
+	var sub: Label = Label.new()
+	sub.text = "Revive with 50% HP + Shockwave Blast!"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_body_font(sub, 25, UIStyle.COL_TEXT_SUB, true)
+	vb.add_child(sub)
+
+	_revive_countdown_label = Label.new()
+	_revive_countdown_label.text = "5"
+	_revive_countdown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_revive_countdown_label, 88, COL_GOLD, true)
+	_revive_countdown_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.82, 0.35, 0.42))
+	_revive_countdown_label.add_theme_constant_override("shadow_offset_x", 0)
+	_revive_countdown_label.add_theme_constant_override("shadow_offset_y", 0)
+	_revive_countdown_label.add_theme_constant_override("shadow_outline_size", 22)
+	vb.add_child(_revive_countdown_label)
+
+	var rev_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	rev_bar.setup_bar(Color("#FF9F1C"), COL_GOLD, 22.0, false, false, "bar_fill_gold")
+	rev_bar.value = 100.0
+	_revive_countdown_bar = rev_bar
+	vb.add_child(_revive_countdown_bar)
+
+	var rev_gap: Control = Control.new()
+	rev_gap.custom_minimum_size = Vector2(0.0, 8.0)
+	vb.add_child(rev_gap)
+
+	var rev_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	rev_btn.text = "REVIVE (AD)"
+	rev_btn.custom_minimum_size = Vector2(0.0, 96.0)
+	rev_btn.setup_style(COL_CYAN, true, 32, 22, 28, 16, 22.0, 0.50, "heart_pulse", 34, "btn_cyan")
+	_attach_button_juice(rev_btn)
+	rev_btn.pressed.connect(_on_revive_pressed)
+	_revive_btn = rev_btn
+	vb.add_child(_revive_btn)
+
+	var skip_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	skip_btn.text = "NO THANKS"
+	skip_btn.custom_minimum_size = Vector2(0.0, 66.0)
+	skip_btn.setup_style(Color("#7C8FAD"), false, 22, 18, 22, 12, 8.0, 0.0, "", 24, "btn_gray")
+	skip_btn.set_custom_colors(UIStyle.COL_TEXT_BRIGHT)
+	_attach_button_juice(skip_btn)
+	skip_btn.pressed.connect(_on_revive_skip_pressed)
+	vb.add_child(skip_btn)
+
+
+func _build_gameover_overlay() -> void:
+	_gameover_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_gameover_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_gameover_overlay.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(800.0, 0.0)
+	panel.configure_pixel("panel_popup_cyan", 48, 46, Color(0.0, 0.94, 1.0, 0.28), 26)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 18)
+	panel.add_child(vb)
+
+	var title: Label = Label.new()
+	title.text = "GAME OVER"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(title, 54, COL_MAGENTA.lightened(0.14), true)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.18, 0.50, 0.42))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 20)
+	vb.add_child(title)
+
+	_go_best_badge = Label.new()
+	_go_best_badge.text = "★  NEW BEST WAVE!  ★"
+	_go_best_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_go_best_badge, 24, COL_GOLD, false)
+	_go_best_badge.add_theme_color_override("font_shadow_color", Color(1.0, 0.82, 0.32, 0.40))
+	_go_best_badge.add_theme_constant_override("shadow_offset_x", 0)
+	_go_best_badge.add_theme_constant_override("shadow_offset_y", 0)
+	_go_best_badge.add_theme_constant_override("shadow_outline_size", 14)
+	_go_best_badge.visible = false
+	vb.add_child(_go_best_badge)
+
+	var go_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	go_rule.setup(COL_CYAN, true)
+	vb.add_child(go_rule)
+
+	var stats_panel: PanelContainer = PanelContainer.new()
+	stats_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	stats_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 28, 22))
+	vb.add_child(stats_panel)
+
+	var stats_grid: GridContainer = GridContainer.new()
+	stats_grid.columns = 2
+	stats_grid.add_theme_constant_override("h_separation", 24)
+	stats_grid.add_theme_constant_override("v_separation", 16)
+	stats_panel.add_child(stats_grid)
+
+	_go_wave_value = _add_stat_row(stats_grid, "REACHED", "WAVE 1", COL_CYAN, "wave")
+	_go_score_value = _add_stat_row(stats_grid, "SCORE", "0", UIStyle.COL_TEXT_BRIGHT, "score")
+	_go_kills_value = _add_stat_row(stats_grid, "DESTROYED", "0", UIStyle.COL_TEXT_BRIGHT, "skull")
+	_go_crystals_value = _add_stat_row(stats_grid, "CRYSTALS", "+0", COL_GOLD, "crystal")
+
+	var cache_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	cache_btn.text = "OPEN BONUS CACHE (AD)"
+	cache_btn.custom_minimum_size = Vector2(0.0, 84.0)
+	cache_btn.visible = false
+	cache_btn.setup_style(COL_PURPLE, true, 24, 22, 24, 14, 18.0, 0.42, "chest", 28, "btn_purple")
+	_attach_button_juice(cache_btn)
+	cache_btn.pressed.connect(_on_open_bonus_cache_pressed)
+	_go_cache_btn = cache_btn
+	vb.add_child(_go_cache_btn)
+
+	var dbl_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	dbl_btn.text = "2X CRYSTALS (AD)"
+	dbl_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	dbl_btn.setup_style(COL_GOLD, true, 27, 22, 26, 14, 20.0, 0.46, "crystal", 30, "btn_gold")
+	_attach_button_juice(dbl_btn)
+	dbl_btn.pressed.connect(_on_double_crystals_pressed)
+	_go_double_btn = dbl_btn
+	vb.add_child(_go_double_btn)
+
+	var play_again_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	play_again_btn.text = "PLAY AGAIN"
+	play_again_btn.custom_minimum_size = Vector2(0.0, 96.0)
+	play_again_btn.setup_style(COL_CYAN, true, 30, 22, 28, 16, 22.0, 0.48, "restart", 28, "btn_cyan")
+	_attach_button_juice(play_again_btn)
+	play_again_btn.pressed.connect(func() -> void:
+		_run_post_game_transition(_start_new_run)
+	)
+	vb.add_child(play_again_btn)
+
+	var menu_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	menu_btn.text = "MAIN MENU"
+	menu_btn.custom_minimum_size = Vector2(0.0, 70.0)
+	menu_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 12.0, 0.18, "home", 24, "panel_topbar")
+	_attach_button_juice(menu_btn)
+	menu_btn.pressed.connect(func() -> void:
+		_run_post_game_transition(_show_main_menu)
+	)
+	vb.add_child(menu_btn)
+
+
+func _add_stat_row(grid: GridContainer, label_text: String, value_text: String, val_color: Color, icon_name: String = "") -> Label:
+	var left_box: HBoxContainer = HBoxContainer.new()
+	left_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_box.alignment = BoxContainer.ALIGNMENT_BEGIN
+	left_box.add_theme_constant_override("separation", 12)
+	grid.add_child(left_box)
+
+	if not icon_name.is_empty():
+		left_box.add_child(UIIcons.make_icon_rect(icon_name, 24, val_color if val_color != UIStyle.COL_TEXT_BRIGHT else UIStyle.COL_TEXT_SUB))
+
+	var l: Label = Label.new()
+	l.text = label_text
+	UIStyle.apply_body_font(l, 24, UIStyle.COL_TEXT_SUB, true)
+	left_box.add_child(l)
+
+	var v: Label = Label.new()
+	v.text = value_text
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UIStyle.apply_display_font(v, 28, val_color, false)
+	grid.add_child(v)
+	return v
+
+
+func _create_modal_backdrop() -> ColorRect:
+	var rect: ColorRect = ColorRect.new()
+	rect.color = Color(0.02, 0.03, 0.08, 0.84)
+	rect.material = UIStyle.make_modal_blur_material()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_STOP
+	rect.visible = false
+	return rect
+
+
+func _make_progress_bar(fill_color: Color, height: float) -> ProgressBar:
+	var bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	var col_left: Color = fill_color.darkened(0.18)
+	var col_right: Color = fill_color.lightened(0.24)
+	bar.setup_bar(col_left, col_right, height, false, false)
+	return bar

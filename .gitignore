@@ -1,0 +1,12 @@
+# Godot 4+ cache & local build directories
+.godot/
+yorunge-savunmasi/.godot/
+yorunge-savunmasi/android/
+*.translation
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+desktop.ini
+*.tmp
+*.bak
