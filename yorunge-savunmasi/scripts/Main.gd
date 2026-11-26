@@ -1177,15 +1177,8 @@ func _animate_menu_entrance() -> void:
 		return
 	if _menu_entrance_tween != null and _menu_entrance_tween.is_valid():
 		_menu_entrance_tween.kill()
-	_menu_layout_box.modulate.a = 0.0
-	_sync_center_pivot(_menu_layout_box)
-	_sync_center_pivot.call_deferred(_menu_layout_box)
-	_menu_layout_box.scale = Vector2(0.97, 0.97)
-	_menu_entrance_tween = create_tween()
-	_menu_entrance_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_menu_entrance_tween.set_parallel(true)
-	_menu_entrance_tween.tween_property(_menu_layout_box, "modulate:a", 1.0, 0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_menu_entrance_tween.tween_property(_menu_layout_box, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_menu_layout_box.modulate.a = 1.0
+	_menu_layout_box.scale = Vector2.ONE
 
 
 func _animate_menu_crystals(target: int) -> void:
@@ -1338,13 +1331,8 @@ func _hide_overlay(overlay: Control) -> void:
 
 func _start_play_button_pulse() -> void:
 	_stop_play_button_pulse()
-	_sync_center_pivot(_play_button)
-	_sync_center_pivot.call_deferred(_play_button)
-	_play_pulse_tween = create_tween()
-	_play_pulse_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	_play_pulse_tween.set_loops()
-	_play_pulse_tween.tween_property(_play_button, "scale", Vector2(1.045, 1.045), 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_play_pulse_tween.tween_property(_play_button, "scale", Vector2.ONE, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if _play_button != null:
+		_play_button.scale = Vector2.ONE
 
 
 func _stop_play_button_pulse() -> void:
@@ -1943,7 +1931,7 @@ func _build_main_menu() -> void:
 	center_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(center_spacer)
 
-	# Dominant Breathing Hero PLAY Button (Row 1 large cyan pixel button!)
+	# Dominant Hero PLAY Button (steady, no pulse or scale motion)
 	var play_center: CenterContainer = CenterContainer.new()
 	layout.add_child(play_center)
 
@@ -1952,7 +1940,6 @@ func _build_main_menu() -> void:
 	play_btn.custom_minimum_size = Vector2(520.0, 118.0)
 	play_btn.setup_style(COL_CYAN, true, 44, 30, 36, 18, 24.0, 0.52, "play", 34, "btn_cyan")
 	play_btn.add_theme_constant_override("h_separation", 18)
-	_attach_button_juice(play_btn)
 	play_btn.pressed.connect(_start_new_run)
 	_play_button = play_btn
 	play_center.add_child(_play_button)
