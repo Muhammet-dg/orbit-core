@@ -847,7 +847,6 @@ func _draw_railgun_beams() -> void:
 		# Jagged crackling white-gold lightning arc
 		if pts.size() >= 2:
 			draw_polyline(pts, Color(1.0, 0.98, 0.85, alpha * 0.98), maxf(2.0, w * 0.62), true)
-		draw_circle(start_p, w * 2.2, Color(col.r, col.g, col.b, alpha * 0.55))
 
 
 func _draw_overdrive_beam(origin: Vector2, forward: Vector2, skin: Dictionary) -> void:
@@ -874,18 +873,9 @@ func _draw_overdrive_beam(origin: Vector2, forward: Vector2, skin: Dictionary) -
 	draw_circle(origin, 12.0 * pulse_w, Color(1.2, 1.2, 1.2, 1.0))
 
 
-func _draw_turret(pos: Vector2, angle: float, color: Color, muzzle_col: Color, nose_off: float) -> void:
+func _draw_turret(pos: Vector2, angle: float, color: Color, _muzzle_col: Color, _nose_off: float) -> void:
+	# Pixel-art ShipSprite renders cleanly on its own without circular under-glow/thruster blobs
 	if _ship_sprite != null and _ship_sprite.texture != null:
-		var aura_r: float = 20.0 + float(_visual_ship_tier) * 3.8
-		draw_circle(pos, aura_r, Color(color.r, color.g, color.b, 0.14))
-		var rear: Vector2 = pos - Vector2(nose_off * 0.84, 0.0).rotated(angle)
-		var thr_pulse: float = 0.75 + 0.25 * sin(_time * 28.0)
-		draw_circle(rear, (7.0 + float(_visual_ship_tier) * 1.4) * thr_pulse, Color(color.r, color.g, color.b, 0.34))
-		draw_circle(rear, (3.2 + float(_visual_ship_tier) * 0.5) * thr_pulse, Color(1.0, 1.0, 1.0, 0.65))
-		if _muzzle_flash > 0.05 and not GameManager.overdrive_active:
-			var muzzle: Vector2 = pos + Vector2(nose_off, 0.0).rotated(angle)
-			draw_circle(muzzle, 16.0 * _muzzle_flash, Color(muzzle_col.r, muzzle_col.g, muzzle_col.b, 0.45 * _muzzle_flash))
-			draw_circle(muzzle, 8.0 * _muzzle_flash, Color(1.2, 1.2, 1.2, 0.95 * _muzzle_flash))
 		return
 
 	var local_pts: PackedVector2Array = PackedVector2Array([
