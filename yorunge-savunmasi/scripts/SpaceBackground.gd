@@ -15,8 +15,13 @@ var _field_half: Vector2 = Vector2(720.0, 1280.0)
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	get_viewport().size_changed.connect(_on_viewport_resized)
+	GameManager.state_changed.connect(_on_game_state_changed)
 	_update_field_bounds()
 	_init_stars()
+	queue_redraw()
+
+
+func _on_game_state_changed(_new_state: GameManager.GameState) -> void:
 	queue_redraw()
 
 
@@ -111,10 +116,11 @@ func _process(delta: float) -> void:
 
 
 func _draw() -> void:
-	# Oversized deep-space fallback fill
+	# Oversized deep-space fill
 	draw_rect(Rect2(-2400.0, -2400.0, 4800.0, 4800.0), SPACE_BG, true)
 
-	if BG_TEX != null:
+	# Show pixel nebula photo on Main Menu only; gameplay uses pure clean starry space
+	if BG_TEX != null and GameManager.state == GameManager.GameState.MENU:
 		var vis_size: Vector2 = get_viewport_rect().size
 		if vis_size.x <= 1.0 or vis_size.y <= 1.0:
 			vis_size = Vector2(1080.0, 1920.0)
