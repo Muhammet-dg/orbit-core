@@ -3,6 +3,8 @@ extends Node
 signal crystals_changed(new_total: int)
 signal meta_upgraded(upgrade_id: String, new_level: int)
 signal settings_changed()
+signal missions_updated()
+signal skin_changed(skin_id: String)
 
 const SAVE_PATH: String = "user://save_data.json"
 
@@ -54,6 +56,17 @@ var meta_upgrades: Dictionary = {
 	"crystal_gain": 0,
 }
 
+# Core Skins (purely cosmetic)
+var unlocked_skins: Array[String] = [CoreSkinDatabase.DEFAULT_SKIN_ID]
+var equipped_skin: String = CoreSkinDatabase.DEFAULT_SKIN_ID
+
+# Daily Missions & Streak Rewards
+var daily_date: String = ""
+var daily_missions: Array[Dictionary] = []
+var daily_streak: int = 0
+var daily_last_complete_date: String = ""
+var daily_streak_bonus_claimed: bool = false
+
 
 func _ready() -> void:
 	load_data()
@@ -61,11 +74,13 @@ func _ready() -> void:
 
 func load_data() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
+		ensure_daily_missions_current()
 		save_data()
 		return
 
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if file == null:
+		ensure_daily_missions_current()
 		return
 
 	var raw_text: String = file.get_as_text()
@@ -73,6 +88,7 @@ func load_data() -> void:
 
 	var parsed: Variant = JSON.parse_string(raw_text)
 	if not (parsed is Dictionary):
+		ensure_daily_missions_current()
 		return
 
 	var data: Dictionary = parsed as Dictionary
@@ -91,6 +107,43 @@ func load_data() -> void:
 			var max_lv: int = int((META_CONFIG[key] as Dictionary)["max_level"])
 			meta_upgrades[key] = clampi(int(saved_meta_dict.get(key, 0)), 0, max_lv)
 
+	# Core Skins (backward compatible)
+	unlocked_skins = [CoreSkinDatabase.DEFAULT_SKIN_ID]
+	var saved_skins: Variant = data.get("unlocked_skins", [])
+	if saved_skins is Array:
+		for s_var: Variant in (saved_skins as Array):
+			var sid: String = str(s_var)
+			if CoreSkinDatabase.has_skin(sid) and not unlocked_skins.has(sid):
+				unlocked_skins.append(sid)
+	var saved_equipped: String = str(data.get("equipped_skin", CoreSkinDatabase.DEFAULT_SKIN_ID))
+	equipped_skin = saved_equipped if unlocked_skins.has(saved_equipped) else CoreSkinDatabase.DEFAULT_SKIN_ID
+
+	# Daily Missions (backward compatible)
+	daily_date = str(data.get("daily_date", ""))
+	daily_streak = maxi(0, int(data.get("daily_streak", 0)))
+	daily_last_complete_date = str(data.get("daily_last_complete_date", ""))
+	daily_streak_bonus_claimed = bool(data.get("daily_streak_bonus_claimed", false))
+	daily_missions.clear()
+	var saved_missions: Variant = data.get("daily_missions", [])
+	if saved_missions is Array:
+		for m_var: Variant in (saved_missions as Array):
+			if m_var is Dictionary:
+				var md: Dictionary = m_var as Dictionary
+				var mid: String = str(md.get("id", ""))
+				var tmpl: Dictionary = DailyMissionDatabase.get_template_by_id(mid)
+				var target_val: int = maxi(1, int(md.get("target", tmpl["target"])))
+				daily_missions.append({
+					"id": mid,
+					"title": str(md.get("title", tmpl["title"])),
+					"type": str(md.get("type", tmpl["type"])),
+					"target": target_val,
+					"progress": clampi(int(md.get("progress", 0)), 0, target_val),
+					"reward": maxi(10, int(md.get("reward", tmpl["reward"]))),
+					"claimed": bool(md.get("claimed", false)),
+				})
+
+	ensure_daily_missions_current()
+
 
 func save_data() -> void:
 	var payload: Dictionary = {
@@ -101,6 +154,13 @@ func save_data() -> void:
 		"sound_enabled": sound_enabled,
 		"ads_removed": ads_removed,
 		"meta_upgrades": meta_upgrades,
+		"unlocked_skins": unlocked_skins,
+		"equipped_skin": equipped_skin,
+		"daily_date": daily_date,
+		"daily_missions": daily_missions,
+		"daily_streak": daily_streak,
+		"daily_last_complete_date": daily_last_complete_date,
+		"daily_streak_bonus_claimed": daily_streak_bonus_claimed,
 	}
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -205,3 +265,158 @@ func set_ads_removed(removed: bool) -> void:
 	ads_removed = removed
 	save_data()
 	settings_changed.emit()
+
+
+# ---------------------------------------------------------------------------
+# DAILY MISSIONS & STREAK REWARDS
+# ---------------------------------------------------------------------------
+
+func ensure_daily_missions_current(override_date: String = "") -> void:
+	var today: String = override_date if not override_date.is_empty() else DailyMissionDatabase.get_today_date_string()
+	if daily_date == today and daily_missions.size() == 3:
+		return
+	var prev_day: String = DailyMissionDatabase.get_previous_date_string(today)
+	if not daily_last_complete_date.is_empty() and daily_last_complete_date != today and daily_last_complete_date != prev_day:
+		daily_streak = 0
+	daily_date = today
+	daily_missions = DailyMissionDatabase.generate_missions_for_date(today)
+	daily_streak_bonus_claimed = false
+	save_data()
+	missions_updated.emit()
+
+
+func is_mission_completed(mission: Dictionary) -> bool:
+	return int(mission.get("progress", 0)) >= int(mission.get("target", 1))
+
+
+func record_mission_progress(event_type: String, amount: int, use_max: bool = false) -> void:
+	if amount <= 0:
+		return
+	ensure_daily_missions_current()
+	var newly_completed: bool = false
+	for m: Dictionary in daily_missions:
+		if bool(m.get("claimed", false)):
+			continue
+		if str(m.get("type", "")) != event_type:
+			continue
+		var target_val: int = int(m.get("target", 1))
+		var prev_val: int = int(m.get("progress", 0))
+		if prev_val >= target_val:
+			continue
+		var next_val: int = maxi(prev_val, amount) if use_max else (prev_val + amount)
+		next_val = mini(target_val, next_val)
+		if next_val != prev_val:
+			m["progress"] = next_val
+			if next_val >= target_val:
+				newly_completed = true
+	if newly_completed:
+		save_data()
+		missions_updated.emit()
+
+
+func are_all_daily_missions_claimed() -> bool:
+	if daily_missions.is_empty():
+		return false
+	for m: Dictionary in daily_missions:
+		if not bool(m.get("claimed", false)):
+			return false
+	return true
+
+
+func can_claim_daily_streak_bonus() -> bool:
+	return are_all_daily_missions_claimed() and not daily_streak_bonus_claimed
+
+
+func get_daily_streak_bonus_reward() -> int:
+	var preview_day: int = daily_streak if daily_last_complete_date == daily_date else (daily_streak + 1)
+	return DailyMissionDatabase.get_streak_bonus_reward(maxi(1, preview_day))
+
+
+func get_claimable_mission_count() -> int:
+	ensure_daily_missions_current()
+	var count: int = 0
+	for m: Dictionary in daily_missions:
+		if is_mission_completed(m) and not bool(m.get("claimed", false)):
+			count += 1
+	if can_claim_daily_streak_bonus():
+		count += 1
+	return count
+
+
+func claim_mission(mission_id: String, doubled: bool = false) -> int:
+	ensure_daily_missions_current()
+	for m: Dictionary in daily_missions:
+		if str(m.get("id", "")) != mission_id:
+			continue
+		if bool(m.get("claimed", false)) or not is_mission_completed(m):
+			return 0
+		m["claimed"] = true
+		var base_reward: int = int(m.get("reward", 50))
+		var granted: int = base_reward * 2 if doubled else base_reward
+		crystals += granted
+
+		# Advance daily completion streak when all 3 daily missions are claimed
+		if are_all_daily_missions_claimed() and daily_last_complete_date != daily_date:
+			var prev_day: String = DailyMissionDatabase.get_previous_date_string(daily_date)
+			if daily_last_complete_date == prev_day:
+				daily_streak += 1
+			else:
+				daily_streak = 1
+			daily_last_complete_date = daily_date
+
+		save_data()
+		crystals_changed.emit(crystals)
+		missions_updated.emit()
+		return granted
+	return 0
+
+
+func claim_daily_streak_bonus() -> int:
+	ensure_daily_missions_current()
+	if not can_claim_daily_streak_bonus():
+		return 0
+	daily_streak_bonus_claimed = true
+	var reward: int = DailyMissionDatabase.get_streak_bonus_reward(maxi(1, daily_streak))
+	crystals += reward
+	save_data()
+	crystals_changed.emit(crystals)
+	missions_updated.emit()
+	return reward
+
+
+# ---------------------------------------------------------------------------
+# CORE SKINS (COSMETIC NEON THEMES)
+# ---------------------------------------------------------------------------
+
+func is_skin_unlocked(skin_id: String) -> bool:
+	return unlocked_skins.has(skin_id)
+
+
+func can_afford_skin(skin_id: String) -> bool:
+	if not CoreSkinDatabase.has_skin(skin_id) or is_skin_unlocked(skin_id):
+		return false
+	return crystals >= CoreSkinDatabase.get_skin_cost(skin_id)
+
+
+func unlock_skin(skin_id: String) -> bool:
+	if not can_afford_skin(skin_id):
+		return false
+	var cost: int = CoreSkinDatabase.get_skin_cost(skin_id)
+	crystals -= cost
+	unlocked_skins.append(skin_id)
+	equipped_skin = skin_id
+	save_data()
+	crystals_changed.emit(crystals)
+	skin_changed.emit(equipped_skin)
+	return true
+
+
+func equip_skin(skin_id: String) -> bool:
+	if not is_skin_unlocked(skin_id):
+		return false
+	if equipped_skin == skin_id:
+		return true
+	equipped_skin = skin_id
+	save_data()
+	skin_changed.emit(equipped_skin)
+	return true

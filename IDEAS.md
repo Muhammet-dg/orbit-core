@@ -20,16 +20,16 @@
 
 ---
 
-## 2026-11-27 — Yeni Öneriler
+## 2026-11-27 — Uygulanan Özellikler
 
-### 4. Günlük Görevler & Seri Ödülleri (Daily Missions)
+### 4. ~~Günlük Görevler & Seri Ödülleri (Daily Missions)~~ ✅ UYGULANDI (2026-11-27)
 - **Kategori:** Tutundurma (Retention) & Ödüllü Reklam Dönüşümü
-- **Özet:** Ana menüde küçük bir pixel-art görev butonu/penceresi altında her gün yenilenen 3 kısa hedef sunulur (ör. *"150 düşman yok et"*, *"Dalga 8'e ulaş"*, *"2 kez Overdrive kullan"*). Tamamlanan her görev kalıcı kristal kazandırır ve opsiyonel `"2X CLAIM (AD)"` seçeneğiyle günlük dönüşü ve ödüllü reklam izlenme oranını artırır.
+- **Özet:** Ana menüde `MISSIONS` pixel-art butonu ve açılır modalı altında her takvim günü yenilenen 3 hedef sunulur (Savaş, Dalga/Boss, Yetenek/Ekonomi). Tamamlanan her görev `CLAIM` veya opsiyonel `"2X CLAIM (AD)"` ile kalıcı kristal kazandırır; 3 görev de toplandığında ardışık gün serisi (`Daily Streak`) artar ve ekstra **Daily Streak Bonus** sandığı açılır.
 
-### 5. Hasarsız Seri Çarpanı (No-Hit Kill Streak Multiplier)
+### 5. ~~Hasarsız Seri Çarpanı (No-Hit Kill Streak Multiplier)~~ ✅ UYGULANDI (2026-11-27)
 - **Kategori:** Oynanış Hissi (Juice) & Skor Rekabeti
-- **Özet:** Çekirdek hasar almadan peş peşe düşman yok edildikçe skor çarpanı (`x1.5` -> `x2` -> `x3`) kademeli yükselir ve üst HUD'daki skor yanında parlak bir piksel rozeti belirir; çekirdek darbe aldığında seri sıfırlanır. Oyuncuyu hem refleksif nişan almaya hem de rekor kovalamaya teşvik eder.
+- **Özet:** Çekirdek hasar almadan peş peşe düşman yok edildikçe skor çarpanı (10 -> `x1.5`, 25 -> `x2.0`, 50 -> `x3.0`) kademeli yükselir ve üst HUD'daki skor altında parlak renkli bir rozet (`x1.5`, `x2.0`, `x3.0`) ile seviye geçişi bildirim metni belirir; çekirdek darbe aldığında seri sıfırlanır.
 
-### 6. Açılabilir Çekirdek & Taret Neon Temaları (Core Skins)
+### 6. ~~Açılabilir Çekirdek & Taret Neon Temaları (Core Skins)~~ ✅ UYGULANDI (2026-11-27)
 - **Kategori:** Uzun Vadeli Meta İlerleme & Monetization
-- **Özet:** Kalıcı yükseltmeler tamamlandığında biriken kristaller için yeni bir harcama hedefi olarak 4–5 kozmetik çekirdek/taret/mermi renk teması (ör. *Solar Flare*, *Void Plasma*, *Emerald Pulse*, *Cyber Gold*) eklenir; oynanış dengesini bozmadan kristal ekonomisine uzun ömür ve yüksek dalga hedefleri kazandırır.
+- **Özet:** Ana menüdeki `SKINS` penceresi üzerinden kalıcı kristallerle açılabilen 5 kozmetik tema (`Neon Cyan`, `Solar Flare`, `Void Plasma`, `Emerald Pulse`, `Cyber Gold`) eklendi. Her tema çekirdek, yörünge halkası, taret, lazer mermisi, uydu ve Overdrive ışını renklerini oyun dengesine dokunmadan özelleştirir.

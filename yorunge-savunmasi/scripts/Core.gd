@@ -33,7 +33,12 @@ var _frost_interval: float = 5.2
 func _ready() -> void:
 	GameManager.core_damaged_fx.connect(_on_core_damaged)
 	GameManager.stats_updated.connect(_on_stats_updated)
+	SaveManager.skin_changed.connect(_on_skin_changed)
 	_on_stats_updated()
+
+
+func _on_skin_changed(_skin_id: String) -> void:
+	queue_redraw()
 
 
 func reset_for_run() -> void:
@@ -289,26 +294,31 @@ func _trigger_frost_nova() -> void:
 
 
 func _draw() -> void:
-	var cyan: Color = Color(0.0, 1.38, 1.55, 1.0)
-	var gold: Color = Color(1.5, 1.2, 0.4, 1.0)
+	var skin: Dictionary = CoreSkinDatabase.get_skin(SaveManager.equipped_skin)
+	var primary_col: Color = skin["core_hdr"] as Color
+	var orbit_base: Color = skin["orbit_hdr"] as Color
+	var aim_col: Color = skin["aim_hdr"] as Color
+	var muzzle_col: Color = skin["muzzle_hdr"] as Color
+	var drone_base: Color = skin["drone_hdr"] as Color
+	var warn_gold: Color = Color(1.5, 1.2, 0.4, 1.0)
 	var danger: Color = Color(1.6, 0.25, 0.45, 1.0)
 	var cryo_col: Color = Color(0.55, 1.50, 1.75, 1.0)
 	var hp_ratio: float = clampf(GameManager.current_hp / maxf(GameManager.max_hp, 1.0), 0.0, 1.0)
 	if GameManager.state == GameManager.GameState.MENU:
 		hp_ratio = 1.0
 
-	var hp_col: Color = cyan
+	var hp_col: Color = primary_col
 	if hp_ratio < 0.28:
 		hp_col = danger
 	elif hp_ratio < 0.55:
-		hp_col = gold
+		hp_col = warn_gold
 
 	# Subtle magnet radius ring during gameplay
 	if GameManager.state == GameManager.GameState.PLAYING:
-		draw_arc(Vector2.ZERO, GameManager.magnet_range, 0.0, TAU, 72, Color(0.0, 0.94, 1.0, 0.055), 1.8, true)
+		draw_arc(Vector2.ZERO, GameManager.magnet_range, 0.0, TAU, 72, Color(primary_col.r * 0.72, primary_col.g * 0.72, primary_col.b * 0.72, 0.055), 1.8, true)
 
 	# Glowing Orbit Ring
-	var orbit_col: Color = Color(1.55, 0.45, 1.0, 0.75) if GameManager.overdrive_active else Color(0.0, 1.15, 1.35, 0.55)
+	var orbit_col: Color = Color(1.55, 0.45, 1.0, 0.75) if GameManager.overdrive_active else orbit_base
 	draw_arc(Vector2.ZERO, ORBIT_RADIUS, 0.0, TAU, 72, Color(orbit_col.r, orbit_col.g, orbit_col.b, 0.16), 10.0, true)
 	draw_arc(Vector2.ZERO, ORBIT_RADIUS, 0.0, TAU, 72, orbit_col, 2.4, true)
 
@@ -370,7 +380,7 @@ func _draw() -> void:
 	# Invulnerability shield ring (after Revive)
 	if GameManager.invuln_timer > 0.0:
 		var shield_alpha: float = 0.55 + sin(_time * 22.0) * 0.3
-		draw_arc(Vector2.ZERO, CORE_RADIUS + 26.0, 0.0, TAU, 48, Color(0.0, 1.5, 1.7, shield_alpha), 4.5, true)
+		draw_arc(Vector2.ZERO, CORE_RADIUS + 26.0, 0.0, TAU, 48, Color(primary_col.r, primary_col.g, primary_col.b, shield_alpha), 4.5, true)
 
 	# Turret position & beam / aim line
 	var forward: Vector2 = Vector2.RIGHT.rotated(turret_angle)
@@ -378,7 +388,7 @@ func _draw() -> void:
 
 	if GameManager.state == GameManager.GameState.PLAYING:
 		if GameManager.overdrive_active:
-			_draw_overdrive_beam(turret_pos + forward * 24.0, forward)
+			_draw_overdrive_beam(turret_pos + forward * 24.0, forward, skin)
 		else:
 			var aim_start: Vector2 = turret_pos + forward * 24.0
 			var segments: int = 12
@@ -388,29 +398,29 @@ func _draw() -> void:
 				var p0: Vector2 = aim_start + forward * (AIM_LINE_LENGTH * t0)
 				var p1: Vector2 = aim_start + forward * (AIM_LINE_LENGTH * t1)
 				var seg_alpha: float = (1.0 - t0) * 0.32
-				draw_line(p0, p1, Color(0.0, 1.25, 1.45, seg_alpha), 2.0, true)
+				draw_line(p0, p1, Color(aim_col.r, aim_col.g, aim_col.b, seg_alpha), 2.0, true)
 
 	# Orbiting Turret Craft
-	var turret_col: Color = Color(1.75, 0.45, 1.15, 1.0) if GameManager.overdrive_active else cyan
-	_draw_turret(turret_pos, turret_angle, turret_col)
+	var turret_col: Color = Color(1.75, 0.45, 1.15, 1.0) if GameManager.overdrive_active else primary_col
+	_draw_turret(turret_pos, turret_angle, turret_col, muzzle_col)
 
 	# Orbital Drones (upgraded to Cryo Satellites when evolved!)
 	if GameManager.orbital_drone_count > 0:
-		_draw_orbital_drones(cryo_col if GameManager.has_cryo_satellites else gold, GameManager.has_cryo_satellites)
+		_draw_orbital_drones(cryo_col if GameManager.has_cryo_satellites else drone_base, GameManager.has_cryo_satellites)
 
 
-func _draw_overdrive_beam(origin: Vector2, forward: Vector2) -> void:
+func _draw_overdrive_beam(origin: Vector2, forward: Vector2, skin: Dictionary) -> void:
 	var end_pos: Vector2 = origin + forward * BEAM_LENGTH
 	var pulse_w: float = 1.0 + sin(_time * 48.0) * 0.14
-	var outer_col: Color = Color(1.65, 0.25, 0.95, 0.24)
-	var mid_col: Color = Color(1.55, 0.85, 0.35, 0.68)
-	var cyan_col: Color = Color(0.25, 1.55, 1.75, 0.88)
+	var outer_col: Color = skin["beam_outer"] as Color
+	var mid_col: Color = skin["beam_mid"] as Color
+	var core_col: Color = skin["beam_core"] as Color
 	var white_col: Color = Color(1.3, 1.3, 1.3, 0.98)
 
 	# Layered neon plasma laser beam
 	draw_line(origin, end_pos, outer_col, 86.0 * pulse_w, true)
 	draw_line(origin, end_pos, mid_col, 48.0 * pulse_w, true)
-	draw_line(origin, end_pos, cyan_col, 26.0 * pulse_w, true)
+	draw_line(origin, end_pos, core_col, 26.0 * pulse_w, true)
 	draw_line(origin, end_pos, white_col, 12.0 * pulse_w, true)
 
 	# Pulsing energy nodes streaming outward along beam
@@ -418,15 +428,15 @@ func _draw_overdrive_beam(origin: Vector2, forward: Vector2) -> void:
 		var flow: float = fmod(_time * 3.8 + float(k) / 7.0, 1.0)
 		var node_pos: Vector2 = origin + forward * (flow * 1100.0)
 		var r_node: float = (18.0 + sin(_time * 30.0 + float(k)) * 4.0) * (1.0 - flow * 0.35)
-		draw_circle(node_pos, r_node, Color(1.65, 0.65, 1.35, 0.45 * (1.0 - flow * 0.5)))
+		draw_circle(node_pos, r_node, Color(core_col.r, core_col.g, core_col.b, 0.45 * (1.0 - flow * 0.5)))
 
 	# Blazing muzzle vortex
-	draw_circle(origin, 44.0 * pulse_w, Color(1.65, 0.35, 1.05, 0.36))
-	draw_circle(origin, 24.0 * pulse_w, Color(1.65, 1.25, 0.45, 0.85))
+	draw_circle(origin, 44.0 * pulse_w, Color(outer_col.r, outer_col.g, outer_col.b, 0.38))
+	draw_circle(origin, 24.0 * pulse_w, Color(mid_col.r, mid_col.g, mid_col.b, 0.85))
 	draw_circle(origin, 12.0 * pulse_w, Color(1.2, 1.2, 1.2, 1.0))
 
 
-func _draw_turret(pos: Vector2, angle: float, color: Color) -> void:
+func _draw_turret(pos: Vector2, angle: float, color: Color, muzzle_col: Color) -> void:
 	var local_pts: PackedVector2Array = PackedVector2Array([
 		Vector2(26.0, 0.0),
 		Vector2(-14.0, -18.0),
@@ -453,7 +463,7 @@ func _draw_turret(pos: Vector2, angle: float, color: Color) -> void:
 	# Muzzle flash
 	if _muzzle_flash > 0.05 and not GameManager.overdrive_active:
 		var muzzle: Vector2 = pos + Vector2(26.0, 0.0).rotated(angle)
-		draw_circle(muzzle, 15.0 * _muzzle_flash, Color(0.3, 1.5, 1.7, 0.45 * _muzzle_flash))
+		draw_circle(muzzle, 15.0 * _muzzle_flash, Color(muzzle_col.r, muzzle_col.g, muzzle_col.b, 0.45 * _muzzle_flash))
 		draw_circle(muzzle, 7.5 * _muzzle_flash, Color(1.2, 1.2, 1.2, 0.95 * _muzzle_flash))
 
 

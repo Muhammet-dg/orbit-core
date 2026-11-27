@@ -287,8 +287,7 @@ func _die() -> void:
 	if not _alive:
 		return
 	_alive = false
-	GameManager.enemies_killed += 1
-	GameManager.add_score(score_value)
+	GameManager.register_enemy_kill(score_value)
 	died.emit(self)
 	queue_free()
 

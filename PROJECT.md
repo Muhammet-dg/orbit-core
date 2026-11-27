@@ -93,6 +93,8 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `scripts/FloatingText.gd` — `Orbitron` fontlu hasar ve kritik vuruş metinlerinin büyüme (`Tween`), yükselme ve solma animasyonunu çalıştırır.
 - `scripts/WaveManager.gd` — Dalga başına düşman kuyruğunu, zorluk ölçeklemesini, ekran dışı doğuş noktalarını, 5. dalga Boss uyarılarını ve dalga bitişini yönetir.
 - `scripts/UpgradeDatabase.gd` — 10 koşu içi roguelite yükseltme kartı + 3 Sinerji Evrim kartının veri tablosunu, nadirlik renklerini ve ağırlıklı rastgele kart çekme (`roll_cards`) algoritmasını içerir.
+- `scripts/DailyMissionDatabase.gd` — Yerel takvim tarihine (`YYYY-MM-DD`) göre deterministik 3 günlük görev üreten ve ardışık gün serisi bonusunu hesaplayan veri modülüdür.
+- `scripts/CoreSkinDatabase.gd` — 5 açılabilir kozmetik neon çekirdek/taret/mermi temasını (`Neon Cyan`, `Solar Flare`, `Void Plasma`, `Emerald Pulse`, `Cyber Gold`) ve canlı önizleme bileşenini (`SkinPreview`) tanımlar.
 - `scripts/UpgradeIcon.gd` — Her yükseltme kartı ve alt HUD rozeti için yeteneğe özel prosedürel vektörel neon ikon çizen `Control` sınıfıdır.
 - `scripts/EffectsManager.gd` — Prosedürel elmas dokulu `CPUParticles2D` patlamalarını, şok halkalarını, kamera sarsıntısını ve gerçek zamanlı (`Time.get_ticks_usec`) güvenli mikro hitstop'u yönetir.
 - `scripts/ShockwaveRing.gd` — Patlama, Frost Nova, dalga geçişi ve Revive anlarında genişleyip sönen neon şok halkalarını çizer.
@@ -129,17 +131,20 @@ Uyumlu iki kart 2. seviyeye ulaştığında prizmatik çerçeveli tek seferlik e
 - **`evo_cryo_satellites` (`CRYO SATELLITES`):** `Orbital Drone Lv.2` + `Frost Nova Lv.2` -> Temasta düşmanları %45 yavaşlatan ve buz şok halkası yayan +2 hızlı Cryo uydusu.
 - **`evo_storm_chain` (`STORM CHAIN`):** `Ricochet Lv.2` + `Crit Overdrive Lv.2` -> +2 sekme, +%20 kritik şansı ve her sekmede garantili kritik hasar.
 
-### B3. Overdrive Plazma Işını & Supply Comet
+### B3. Overdrive Plazma Işını, Supply Comet & Hasarsız Seri Çarpanı
 - **Overdrive (`GameManager.gd`, `Core.gd`, `Main.gd`):** Düşman öldürdükçe çekirdek çevresindeki enerji halkası dolar; %100 olduğunda `OVERDRIVE` butonu (ve Boss dalgalarında 1 kez `INSTANT OVERDRIVE (AD)`) ile 4 saniyelik sürekli tarama yapan kalın neon plazma lazer ışını açılır.
 - **Supply Comet (`SupplyComet.gd`, `WaveManager.gd`, `Main.gd`):** Her 3. dalgada ekranı teğet geçen altın kuyruklu yıldız; vurulduğunda 8 büyük altın kristal saçar ve oyun sonunda `OPEN BONUS CACHE (AD)` ödülünü açar.
+- **Hasarsız Seri Çarpanı (`GameManager.gd`, `Enemy.gd`, `Main.gd`):** Çekirdek hasar almadan peş peşe düşman yok edildikçe skor çarpanı yükselir (`10` -> `x1.5`, `25` -> `x2.0`, `50` -> `x3.0`) ve üst HUD'daki skor altında renkli rozet olarak görünür; çekirdek darbe aldığında sıfırlanır.
 
-### C. Kalıcı Meta Yükseltmeler ve Kayıt (`SaveManager.gd`)
-- Kayıt dosyası: `user://save_data.json`.
-- Kalıcı yükseltmeler (her biri maksimum **10 seviye**, her seviyede katlanan maliyet):
+### C. Kalıcı Meta Yükseltmeler, Günlük Görevler, Çekirdek Temaları ve Kayıt (`SaveManager.gd`)
+- Kayıt dosyası: `user://save_data.json` (tüm yeni alanlar geriye dönük uyumlu varsayılanlarla okunur).
+- **Kalıcı Yükseltmeler** (her biri maksimum **10 seviye**, her seviyede katlanan maliyet):
   - **`damage` (`DAMAGE`):** Seviye başına `+%12` başlangıç hasarı (taban maliyet: 25 kristal).
   - **`fire_rate` (`FIRE RATE`):** Seviye başına `+%8` başlangıç atış hızı (taban maliyet: 30 kristal).
   - **`max_hp` (`MAX HP`):** Seviye başına `+20` başlangıç maksimum canı (taban maliyet: 25 kristal).
   - **`crystal_gain` (`CRYSTALS`):** Seviye başına `+%15` kristal değeri çarpanı (taban maliyet: 35 kristal).
+- **Günlük Görevler & Seri Ödülleri (`DailyMissionDatabase.gd`, `SaveManager.gd`, `Main.gd`):** Her gün otomatik yenilenen 3 kısa görev (Savaş, İlerleme, Aksiyon/Ekonomi); tamamlanan görevler `CLAIM` veya `"2X CLAIM (AD)"` ile toplanır, 3'ü de tamamlandığında ardışık gün serisi artar ve ekstra **Daily Streak Bonus** sandığı açılır.
+- **Kozmetik Çekirdek Temaları (`CoreSkinDatabase.gd`, `SaveManager.gd`, `Core.gd`, `Projectile.gd`):** `Neon Cyan` (varsayılan), `Solar Flare` (250), `Void Plasma` (500), `Emerald Pulse` (850), `Cyber Gold` (1400). Çekirdek, yörünge halkası, taret, mermi, uydu ve Overdrive ışını renklerini oyun dengesini değiştirmeden özelleştirir.
 
 ### D. Reklam Soyutlaması (`AdManager.gd`)
 - `show_rewarded(placement: String, on_reward: Callable)` ve `show_interstitial(on_closed: Callable)` fonksiyonları tüm UI akışlarından izole edilmiştir.

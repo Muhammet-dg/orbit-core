@@ -53,6 +53,8 @@ var _menu_crystals_label: Label
 var _menu_best_label: Label
 var _menu_sound_btn: Button
 var _menu_remove_ads_btn: Button
+var _menu_missions_btn: UIStyle.GlowButton
+var _menu_skins_btn: UIStyle.GlowButton
 var _play_button: Button
 var _play_pulse_tween: Tween
 var _meta_cards: Dictionary = {}
@@ -64,6 +66,10 @@ var _hud_bottom_margin: MarginContainer
 var _hud_wave_label: Label
 var _hud_wave_bar: ProgressBar
 var _hud_score_label: Label
+var _hud_streak_badge: PanelContainer
+var _hud_streak_label: Label
+var _hud_streak_tween: Tween
+var _hud_streak_ft: Node2D
 var _hud_crystals_label: Label
 var _hud_hp_bar: ProgressBar
 var _hud_hp_label: Label
@@ -106,6 +112,17 @@ var _go_kills_value: Label
 var _go_crystals_value: Label
 var _go_cache_btn: Button
 var _go_double_btn: Button
+
+var _missions_overlay: Control
+var _missions_list_box: VBoxContainer
+var _missions_streak_label: Label
+var _missions_streak_btn: UIStyle.GlowButton
+var _missions_wallet_label: Label
+
+var _skins_overlay: Control
+var _skins_grid: GridContainer
+var _skins_featured_box: VBoxContainer
+var _skins_wallet_label: Label
 
 var _death_sequence_running: bool = false
 var _run_session_id: int = 0
@@ -168,10 +185,13 @@ func _connect_signals() -> void:
 	GameManager.overdrive_changed.connect(_on_overdrive_changed)
 	GameManager.overdrive_activated.connect(_on_overdrive_activated)
 	GameManager.overdrive_ended.connect(_on_overdrive_ended)
+	GameManager.streak_changed.connect(_on_streak_changed)
 
 	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
 	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
 	SaveManager.settings_changed.connect(_refresh_settings_ui)
+	SaveManager.missions_updated.connect(_on_missions_updated)
+	SaveManager.skin_changed.connect(_on_skin_changed)
 
 
 func _process(delta: float) -> void:
@@ -203,6 +223,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		if _death_sequence_running:
 			return
+		if GameManager.state == GameManager.GameState.MENU:
+			if _missions_overlay != null and _missions_overlay.visible:
+				_hide_overlay(_missions_overlay)
+				return
+			if _skins_overlay != null and _skins_overlay.visible:
+				_hide_overlay(_skins_overlay)
+				return
 		if GameManager.state == GameManager.GameState.PLAYING:
 			_open_pause_menu()
 			return
@@ -254,6 +281,12 @@ func _clear_world_entities() -> void:
 		_boss_banner_tween.kill()
 	if _wave_banner_tween != null and _wave_banner_tween.is_valid():
 		_wave_banner_tween.kill()
+	if _hud_streak_tween != null and _hud_streak_tween.is_valid():
+		_hud_streak_tween.kill()
+	if _hud_streak_badge != null:
+		_hud_streak_badge.visible = false
+		_hud_streak_badge.modulate.a = 1.0
+		_hud_streak_badge.scale = Vector2.ONE
 	_boss_banner.visible = false
 	_boss_banner.modulate.a = 1.0
 	_boss_banner.scale = Vector2.ONE
@@ -276,7 +309,12 @@ func _handle_back_navigation() -> void:
 		GameManager.GameState.GAME_OVER:
 			_run_post_game_transition(_show_main_menu)
 		GameManager.GameState.MENU:
-			get_tree().quit()
+			if _missions_overlay != null and _missions_overlay.visible:
+				_hide_overlay(_missions_overlay)
+			elif _skins_overlay != null and _skins_overlay.visible:
+				_hide_overlay(_skins_overlay)
+			else:
+				get_tree().quit()
 
 
 func _apply_safe_area_margins() -> void:
@@ -317,9 +355,16 @@ func _show_main_menu() -> void:
 	_pause_overlay.visible = false
 	_revive_overlay.visible = false
 	_gameover_overlay.visible = false
+	if _missions_overlay != null:
+		_missions_overlay.visible = false
+	if _skins_overlay != null:
+		_skins_overlay.visible = false
 	_menu_root.visible = true
 
+	SaveManager.ensure_daily_missions_current()
+	SaveManager.save_data()
 	_refresh_menu_stats()
+	_refresh_missions_badge()
 	_refresh_settings_ui()
 	_animate_menu_entrance()
 	_start_play_button_pulse()
@@ -338,6 +383,10 @@ func _start_new_run() -> void:
 	_pause_overlay.visible = false
 	_revive_overlay.visible = false
 	_gameover_overlay.visible = false
+	if _missions_overlay != null:
+		_missions_overlay.visible = false
+	if _skins_overlay != null:
+		_skins_overlay.visible = false
 	_hud_root.visible = true
 	_hud_crystal_display = 0
 
@@ -500,6 +549,9 @@ func _on_enemy_died(enemy: Enemy) -> void:
 	if not killed_by_player:
 		return
 
+	if enemy.is_boss():
+		SaveManager.record_mission_progress("boss_kills", 1)
+
 	# Charge Overdrive ring on kill
 	var od_gain: float = 35.0 if enemy.is_boss() else (9.5 if enemy.enemy_type == Enemy.EnemyType.TANK else 4.8)
 	GameManager.add_overdrive_charge(od_gain)
@@ -647,6 +699,59 @@ func _on_score_changed(new_score: int) -> void:
 	_hud_score_label.text = "%05d" % new_score
 
 
+func _on_streak_changed(streak_count: int, multiplier: float, tiered_up: bool, was_reset: bool) -> void:
+	if _hud_streak_badge == null or _hud_streak_label == null:
+		return
+	if _hud_streak_tween != null and _hud_streak_tween.is_valid():
+		_hud_streak_tween.kill()
+
+	if multiplier <= 1.0:
+		if was_reset and _hud_streak_badge.visible:
+			_hud_streak_label.text = "STREAK LOST"
+			_hud_streak_label.add_theme_color_override("font_color", COL_MAGENTA.lightened(0.22))
+			_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.14, 0.03, 0.08, 0.94), COL_MAGENTA, 2, 6, 14, 3, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.45), 10))
+			_hud_streak_badge.modulate.a = 1.0
+			_hud_streak_tween = create_tween()
+			_hud_streak_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			_hud_streak_tween.tween_interval(0.35)
+			_hud_streak_tween.tween_property(_hud_streak_badge, "modulate:a", 0.0, 0.25)
+			_hud_streak_tween.tween_callback(func() -> void:
+				_hud_streak_badge.visible = false
+				_hud_streak_badge.modulate.a = 1.0
+			)
+		else:
+			_hud_streak_badge.visible = false
+		return
+
+	var tier_col: Color = COL_CYAN
+	if multiplier >= 3.0:
+		tier_col = Color("#FF5CA8")
+	elif multiplier >= 2.0:
+		tier_col = COL_GOLD
+
+	_hud_streak_badge.visible = true
+	_hud_streak_badge.modulate.a = 1.0
+	_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.03, 0.05, 0.13, 0.94), tier_col, 2, 6, 14, 3, Color(tier_col.r, tier_col.g, tier_col.b, 0.48), 10))
+	_hud_streak_label.text = "x%.1f  •  %d" % [multiplier, streak_count]
+	_hud_streak_label.add_theme_color_override("font_color", tier_col)
+
+	if tiered_up:
+		_sync_center_pivot(_hud_streak_badge)
+		_sync_center_pivot.call_deferred(_hud_streak_badge)
+		_hud_streak_badge.scale = Vector2(1.36, 1.36)
+		_hud_streak_tween = create_tween()
+		_hud_streak_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_hud_streak_tween.tween_property(_hud_streak_badge, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+		if GameManager.state == GameManager.GameState.PLAYING and _text_container != null:
+			if _hud_streak_ft != null and is_instance_valid(_hud_streak_ft):
+				_hud_streak_ft.queue_free()
+			var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+			_hud_streak_ft = ft
+			_text_container.add_child(ft)
+			ft.call("setup", "STREAK x%.1f!" % multiplier, Vector2(0.0, -148.0), tier_col, true)
+
+
 func _on_run_crystals_changed(new_amount: int) -> void:
 	_animate_hud_crystals(new_amount)
 	if _gameover_overlay.visible:
@@ -655,6 +760,33 @@ func _on_run_crystals_changed(new_amount: int) -> void:
 
 func _on_saved_crystals_changed(_new_total: int) -> void:
 	_refresh_menu_stats()
+	if _missions_overlay != null and _missions_overlay.visible:
+		_rebuild_missions_content()
+	if _skins_overlay != null and _skins_overlay.visible:
+		_rebuild_skins_content()
+
+
+func _on_missions_updated() -> void:
+	_refresh_missions_badge()
+	if _missions_overlay != null and _missions_overlay.visible:
+		_rebuild_missions_content()
+
+
+func _on_skin_changed(_skin_id: String) -> void:
+	if _skins_overlay != null and _skins_overlay.visible:
+		_rebuild_skins_content()
+
+
+func _refresh_missions_badge() -> void:
+	if _menu_missions_btn == null:
+		return
+	var claimable: int = SaveManager.get_claimable_mission_count()
+	if claimable > 0:
+		_menu_missions_btn.text = "MISSIONS (%d)" % claimable
+		_menu_missions_btn.setup_style(COL_GOLD, true, 19, 16, 14, 10, 18.0, 0.44, "trophy", 24, "btn_gold")
+	else:
+		_menu_missions_btn.text = "MISSIONS"
+		_menu_missions_btn.setup_style(COL_GOLD, false, 19, 16, 14, 10, 14.0, 0.26, "trophy", 24, "panel_topbar_gold")
 
 
 func _on_meta_upgraded(_upgrade_id: String, _new_level: int) -> void:
@@ -1428,6 +1560,8 @@ func _build_ui() -> void:
 	_build_hud()
 	_build_banners()
 	_build_main_menu()
+	_build_missions_overlay()
+	_build_skins_overlay()
 	_build_upgrade_overlay()
 	_build_pause_overlay()
 	_build_revive_overlay()
@@ -1528,6 +1662,23 @@ func _build_hud() -> void:
 	_hud_score_label.add_theme_constant_override("shadow_offset_y", 3)
 	_hud_score_label.add_theme_constant_override("shadow_outline_size", 8)
 	score_box.add_child(_hud_score_label)
+
+	var streak_center: CenterContainer = CenterContainer.new()
+	streak_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	score_box.add_child(streak_center)
+
+	_hud_streak_badge = PanelContainer.new()
+	_hud_streak_badge.visible = false
+	_hud_streak_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_streak_badge.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 14, 4))
+	streak_center.add_child(_hud_streak_badge)
+
+	_hud_streak_label = Label.new()
+	_hud_streak_label.text = "x1.5  •  10"
+	_hud_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_hud_streak_label, 17, COL_CYAN, true)
+	_hud_streak_badge.add_child(_hud_streak_label)
 
 	# Right Crystal Telemetry (Pixel gold topbar frame) + Pixel Pause Tile Button
 	var cry_panel: PanelContainer = PanelContainer.new()
@@ -1807,7 +1958,7 @@ func _build_main_menu() -> void:
 	_menu_root.add_child(_menu_outer_margin)
 
 	var layout: VBoxContainer = VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 24)
+	layout.add_theme_constant_override("separation", 18)
 	_menu_layout_box = layout
 	_menu_outer_margin.add_child(layout)
 
@@ -1959,12 +2110,39 @@ func _build_main_menu() -> void:
 
 	var play_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	play_btn.text = "PLAY"
-	play_btn.custom_minimum_size = Vector2(520.0, 118.0)
+	play_btn.custom_minimum_size = Vector2(520.0, 114.0)
 	play_btn.setup_style(COL_CYAN, true, 44, 30, 36, 18, 24.0, 0.52, "play", 34, "btn_cyan")
 	play_btn.add_theme_constant_override("h_separation", 18)
 	play_btn.pressed.connect(_start_new_run)
 	_play_button = play_btn
 	play_center.add_child(_play_button)
+
+	# Secondary Meta Navigation Row: Daily Missions & Core Skins
+	var meta_nav_center: CenterContainer = CenterContainer.new()
+	layout.add_child(meta_nav_center)
+
+	var meta_nav_row: HBoxContainer = HBoxContainer.new()
+	meta_nav_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	meta_nav_row.add_theme_constant_override("separation", 16)
+	meta_nav_center.add_child(meta_nav_row)
+
+	var missions_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	missions_btn.text = "MISSIONS"
+	missions_btn.custom_minimum_size = Vector2(252.0, 66.0)
+	missions_btn.setup_style(COL_GOLD, false, 19, 16, 14, 10, 14.0, 0.26, "trophy", 24, "panel_topbar_gold")
+	_attach_button_juice(missions_btn)
+	missions_btn.pressed.connect(_open_missions_overlay)
+	_menu_missions_btn = missions_btn
+	meta_nav_row.add_child(_menu_missions_btn)
+
+	var skins_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	skins_btn.text = "SKINS"
+	skins_btn.custom_minimum_size = Vector2(252.0, 66.0)
+	skins_btn.setup_style(COL_PURPLE, false, 19, 16, 14, 10, 14.0, 0.26, "core", 26, "btn_dark_purple")
+	_attach_button_juice(skins_btn)
+	skins_btn.pressed.connect(_open_skins_overlay)
+	_menu_skins_btn = skins_btn
+	meta_nav_row.add_child(_menu_skins_btn)
 
 	# Permanent Meta-Upgrades Shop Dock (Row 2 ornate cyan pixel popup panel!)
 	var shop_panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
@@ -2105,6 +2283,480 @@ func _build_main_menu() -> void:
 			"card_key": c_key,
 			"slot_key": s_key,
 		}
+
+
+func _build_missions_overlay() -> void:
+	_missions_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_missions_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_missions_overlay.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.configure_pixel("panel_popup_gold", 40, 36, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.30), 26)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 18)
+	panel.add_child(vb)
+
+	var hdr_row: HBoxContainer = HBoxContainer.new()
+	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hdr_row.add_theme_constant_override("separation", 14)
+	vb.add_child(hdr_row)
+
+	hdr_row.add_child(UIIcons.make_icon_rect("trophy", 36, COL_GOLD))
+
+	var title: Label = Label.new()
+	title.text = "DAILY MISSIONS"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_display_font(title, 36, COL_GOLD, true)
+	title.add_theme_color_override("font_shadow_color", Color(1.0, 0.82, 0.35, 0.36))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 16)
+	hdr_row.add_child(title)
+
+	var wallet_pill: PanelContainer = PanelContainer.new()
+	wallet_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wallet_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 14, 8))
+	hdr_row.add_child(wallet_pill)
+
+	var wallet_h: HBoxContainer = HBoxContainer.new()
+	wallet_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet_h.add_theme_constant_override("separation", 8)
+	wallet_pill.add_child(wallet_h)
+	wallet_h.add_child(UIIcons.make_icon_rect("crystal", 24, COL_GOLD))
+
+	_missions_wallet_label = Label.new()
+	_missions_wallet_label.text = "0"
+	UIStyle.apply_display_font(_missions_wallet_label, 22, COL_GOLD, false)
+	wallet_h.add_child(_missions_wallet_label)
+
+	_missions_streak_label = Label.new()
+	_missions_streak_label.text = "DAILY STREAK: 0 DAYS  •  COMPLETE ALL 3 FOR BONUS"
+	_missions_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_body_font(_missions_streak_label, 20, UIStyle.COL_TEXT_SUB, true)
+	vb.add_child(_missions_streak_label)
+
+	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	rule.setup(COL_GOLD, true)
+	vb.add_child(rule)
+
+	_missions_list_box = VBoxContainer.new()
+	_missions_list_box.add_theme_constant_override("separation", 14)
+	vb.add_child(_missions_list_box)
+
+	var bonus_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	bonus_rule.setup(COL_GOLD, false)
+	vb.add_child(bonus_rule)
+
+	var streak_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	streak_btn.text = "COMPLETE ALL 3 (+80)"
+	streak_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	streak_btn.setup_style(COL_GOLD, false, 22, 18, 22, 12, 16.0, 0.34, "chest", 26, "panel_topbar_gold")
+	_attach_button_juice(streak_btn)
+	streak_btn.pressed.connect(_on_claim_daily_streak_pressed)
+	_missions_streak_btn = streak_btn
+	vb.add_child(_missions_streak_btn)
+
+	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(0.0, 68.0)
+	close_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 14.0, 0.24, "", 0, "panel_topbar")
+	_attach_button_juice(close_btn)
+	close_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_hide_overlay(_missions_overlay)
+	)
+	vb.add_child(close_btn)
+
+
+func _open_missions_overlay() -> void:
+	AudioManager.play_ui_click()
+	SaveManager.ensure_daily_missions_current()
+	_rebuild_missions_content()
+	_show_overlay(_missions_overlay)
+
+
+func _rebuild_missions_content() -> void:
+	if _missions_list_box == null:
+		return
+	for child: Node in _missions_list_box.get_children():
+		child.queue_free()
+
+	_missions_wallet_label.text = "%d" % SaveManager.crystals
+	var streak_days: int = SaveManager.daily_streak
+	var day_word: String = "DAY" if streak_days == 1 else "DAYS"
+	_missions_streak_label.text = "DAILY STREAK: %d %s  •  RESETS DAILY" % [streak_days, day_word]
+
+	for m: Dictionary in SaveManager.daily_missions:
+		var mid: String = str(m.get("id", ""))
+		var title_txt: String = str(m.get("title", "DAILY GOAL"))
+		var prog: int = int(m.get("progress", 0))
+		var target_val: int = maxi(1, int(m.get("target", 1)))
+		var reward: int = int(m.get("reward", 60))
+		var claimed: bool = bool(m.get("claimed", false))
+		var completed: bool = prog >= target_val
+		var tmpl: Dictionary = DailyMissionDatabase.get_template_by_id(mid)
+		var accent: Color = tmpl.get("accent", COL_CYAN) as Color
+		var icon_name: String = str(tmpl.get("icon", "star"))
+
+		var card_key: String = "card_dim"
+		var bar_fill: String = "bar_fill_cyan"
+		if claimed:
+			card_key = "card_dim"
+			bar_fill = "bar_fill_green"
+		elif completed:
+			card_key = "card_gold"
+			bar_fill = "bar_fill_gold"
+		elif accent == COL_MAGENTA:
+			card_key = "card_pink"
+			bar_fill = "bar_fill_pink"
+		elif accent == COL_GOLD:
+			card_key = "card_gold"
+			bar_fill = "bar_fill_gold"
+		else:
+			card_key = "card_cyan"
+			bar_fill = "bar_fill_cyan"
+
+		var card: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		var glow_col: Color = Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.28) if (completed and not claimed) else Color(0, 0, 0, 0)
+		card.configure_pixel(card_key, 24, 18, glow_col, 16 if (completed and not claimed) else 0)
+		_missions_list_box.add_child(card)
+
+		var cv: VBoxContainer = VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 10)
+		card.add_child(cv)
+
+		var top_r: HBoxContainer = HBoxContainer.new()
+		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
+		top_r.add_theme_constant_override("separation", 12)
+		cv.add_child(top_r)
+
+		top_r.add_child(UIIcons.make_icon_rect(icon_name, 30, Color.WHITE if not claimed else Color(0.65, 0.72, 0.85, 0.75)))
+
+		var t_lbl: Label = Label.new()
+		t_lbl.text = title_txt
+		t_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyle.apply_display_font(t_lbl, 21, UIStyle.COL_TEXT_DIM if claimed else UIStyle.COL_TEXT_BRIGHT, false)
+		top_r.add_child(t_lbl)
+
+		var p_lbl: Label = Label.new()
+		if claimed:
+			p_lbl.text = "CLAIMED"
+			UIStyle.apply_label_font(p_lbl, 18, Color("#4DFF9E"), true)
+		elif completed:
+			p_lbl.text = "READY!"
+			UIStyle.apply_label_font(p_lbl, 18, COL_GOLD, true)
+		else:
+			p_lbl.text = "%d / %d" % [prog, target_val]
+			UIStyle.apply_display_font(p_lbl, 19, accent, false)
+		top_r.add_child(p_lbl)
+
+		var bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+		bar.setup_bar(accent.darkened(0.2), accent, 18.0, false, false, bar_fill)
+		bar.value = clampf((float(prog) / float(target_val)) * 100.0, 0.0, 100.0)
+		bar.snap_trail_to_value()
+		cv.add_child(bar)
+
+		var action_row: HBoxContainer = HBoxContainer.new()
+		action_row.alignment = BoxContainer.ALIGNMENT_END
+		action_row.add_theme_constant_override("separation", 12)
+		cv.add_child(action_row)
+
+		if claimed:
+			var done_tag: Label = Label.new()
+			done_tag.text = "REWARD COLLECTED"
+			UIStyle.apply_body_font(done_tag, 18, UIStyle.COL_TEXT_DIM, true)
+			action_row.add_child(done_tag)
+		elif completed:
+			var claim_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+			claim_btn.text = "CLAIM (+%d)" % reward
+			claim_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			claim_btn.custom_minimum_size = Vector2(0.0, 58.0)
+			claim_btn.setup_style(Color("#4DFF9E"), true, 19, 14, 16, 10, 14.0, 0.34, "crystal", 22, "btn_green")
+			_attach_button_juice(claim_btn)
+			claim_btn.pressed.connect(func() -> void:
+				var gained: int = SaveManager.claim_mission(mid, false)
+				if gained > 0:
+					AudioManager.play_upgrade_buy()
+			)
+			action_row.add_child(claim_btn)
+
+			var dbl_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+			dbl_btn.text = "2X (+%d)" % (reward * 2) if SaveManager.ads_removed else "2X CLAIM (AD)"
+			dbl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			dbl_btn.custom_minimum_size = Vector2(0.0, 58.0)
+			dbl_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 16.0, 0.42, "star", 22, "btn_gold")
+			_attach_button_juice(dbl_btn)
+			dbl_btn.pressed.connect(func() -> void:
+				AudioManager.play_ui_click()
+				AdManager.show_rewarded("daily_mission_2x", func() -> void:
+					var gained: int = SaveManager.claim_mission(mid, true)
+					if gained > 0:
+						AudioManager.play_wave_clear()
+				)
+			)
+			action_row.add_child(dbl_btn)
+		else:
+			var rew_lbl: Label = Label.new()
+			rew_lbl.text = "REWARD:"
+			UIStyle.apply_body_font(rew_lbl, 18, UIStyle.COL_TEXT_DIM, true)
+			action_row.add_child(rew_lbl)
+			action_row.add_child(UIIcons.make_icon_rect("crystal", 22, COL_GOLD))
+			var val_lbl: Label = Label.new()
+			val_lbl.text = "+%d" % reward
+			UIStyle.apply_display_font(val_lbl, 20, COL_GOLD, false)
+			action_row.add_child(val_lbl)
+
+	# Update Daily Streak Bonus Button
+	var bonus_val: int = SaveManager.get_daily_streak_bonus_reward()
+	if SaveManager.daily_streak_bonus_claimed:
+		_missions_streak_btn.text = "DAILY STREAK BONUS CLAIMED"
+		_missions_streak_btn.disabled = true
+		_missions_streak_btn.setup_style(COL_GOLD, false, 20, 16, 18, 12, 10.0, 0.20, "check", 24)
+		_missions_streak_btn.set_disabled_accent(COL_GOLD, COL_GOLD, "panel_topbar_gold")
+	elif SaveManager.can_claim_daily_streak_bonus():
+		_missions_streak_btn.text = "CLAIM STREAK BONUS (+%d)" % bonus_val
+		_missions_streak_btn.disabled = false
+		_missions_streak_btn.setup_style(COL_GOLD, true, 22, 16, 18, 12, 20.0, 0.48, "chest", 26, "btn_gold")
+	else:
+		_missions_streak_btn.text = "CLAIM ALL 3 FOR STREAK BONUS (+%d)" % bonus_val
+		_missions_streak_btn.disabled = true
+		_missions_streak_btn.setup_style(COL_GOLD, false, 18, 16, 18, 12, 0.0, 0.0, "chest", 24, "btn_gray")
+
+
+func _on_claim_daily_streak_pressed() -> void:
+	var reward: int = SaveManager.claim_daily_streak_bonus()
+	if reward > 0:
+		AudioManager.play_evolution()
+
+
+func _build_skins_overlay() -> void:
+	_skins_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_skins_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_skins_overlay.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.configure_pixel("panel_popup_cyan", 40, 36, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.30), 26)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+
+	var hdr_row: HBoxContainer = HBoxContainer.new()
+	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	hdr_row.add_theme_constant_override("separation", 14)
+	vb.add_child(hdr_row)
+
+	hdr_row.add_child(UIIcons.make_icon_rect("core", 36, COL_CYAN))
+
+	var title: Label = Label.new()
+	title.text = "CORE SKINS"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_display_font(title, 36, COL_CYAN, true)
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.90, 1.0, 0.36))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 0)
+	title.add_theme_constant_override("shadow_outline_size", 16)
+	hdr_row.add_child(title)
+
+	var wallet_pill: PanelContainer = PanelContainer.new()
+	wallet_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wallet_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 14, 8))
+	hdr_row.add_child(wallet_pill)
+
+	var wallet_h: HBoxContainer = HBoxContainer.new()
+	wallet_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet_h.add_theme_constant_override("separation", 8)
+	wallet_pill.add_child(wallet_h)
+	wallet_h.add_child(UIIcons.make_icon_rect("crystal", 24, COL_GOLD))
+
+	_skins_wallet_label = Label.new()
+	_skins_wallet_label.text = "0"
+	UIStyle.apply_display_font(_skins_wallet_label, 22, COL_GOLD, false)
+	wallet_h.add_child(_skins_wallet_label)
+
+	var sub: Label = Label.new()
+	sub.text = "NEON COSMETIC THEMES  •  CORE, TURRET & LASERS"
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_body_font(sub, 19, UIStyle.COL_TEXT_SUB, true)
+	vb.add_child(sub)
+
+	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	rule.setup(COL_CYAN, true)
+	vb.add_child(rule)
+
+	_skins_grid = GridContainer.new()
+	_skins_grid.columns = 2
+	_skins_grid.add_theme_constant_override("h_separation", 16)
+	_skins_grid.add_theme_constant_override("v_separation", 16)
+	vb.add_child(_skins_grid)
+
+	_skins_featured_box = VBoxContainer.new()
+	_skins_featured_box.add_theme_constant_override("separation", 12)
+	vb.add_child(_skins_featured_box)
+
+	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	close_btn.text = "CLOSE"
+	close_btn.custom_minimum_size = Vector2(0.0, 68.0)
+	close_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 14.0, 0.24, "", 0, "panel_topbar")
+	_attach_button_juice(close_btn)
+	close_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_hide_overlay(_skins_overlay)
+	)
+	vb.add_child(close_btn)
+
+
+func _open_skins_overlay() -> void:
+	AudioManager.play_ui_click()
+	_rebuild_skins_content()
+	_show_overlay(_skins_overlay)
+
+
+func _rebuild_skins_content() -> void:
+	if _skins_grid == null or _skins_featured_box == null:
+		return
+	for child: Node in _skins_grid.get_children():
+		child.queue_free()
+	for child: Node in _skins_featured_box.get_children():
+		child.queue_free()
+
+	_skins_wallet_label.text = "%d" % SaveManager.crystals
+
+	for idx: int in range(CoreSkinDatabase.SKIN_ORDER.size()):
+		var sid: String = CoreSkinDatabase.SKIN_ORDER[idx]
+		var is_featured: bool = idx == CoreSkinDatabase.SKIN_ORDER.size() - 1
+		var card: Control = _make_skin_card(sid, is_featured)
+		if is_featured:
+			_skins_featured_box.add_child(card)
+		else:
+			_skins_grid.add_child(card)
+
+
+func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
+	var skin: Dictionary = CoreSkinDatabase.get_skin(skin_id)
+	var title_txt: String = str(skin["title"])
+	var sub_txt: String = str(skin["subtitle"])
+	var cost: int = int(skin["cost"])
+	var accent: Color = skin["accent"] as Color
+	var card_key: String = str(skin["card_key"])
+	var slot_key: String = str(skin["slot_key"])
+
+	var unlocked: bool = SaveManager.is_skin_unlocked(skin_id)
+	var equipped: bool = SaveManager.equipped_skin == skin_id
+	var affordable: bool = SaveManager.can_afford_skin(skin_id)
+
+	var tile: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var frame_key: String = card_key if (unlocked or affordable) else "card_dim"
+	var glow_alpha: float = 0.34 if equipped else (0.20 if (unlocked or affordable) else 0.0)
+	tile.configure_pixel(frame_key, 22, 18, Color(accent.r, accent.g, accent.b, glow_alpha), 20 if equipped else (14 if glow_alpha > 0.0 else 0))
+
+	var preview_slot: PanelContainer = PanelContainer.new()
+	preview_slot.custom_minimum_size = Vector2(96.0, 96.0)
+	preview_slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	preview_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key if (unlocked or affordable) else "slot_dim", 6, 6))
+
+	var preview: CoreSkinDatabase.SkinPreview = CoreSkinDatabase.SkinPreview.new()
+	preview.custom_minimum_size = Vector2(82.0, 82.0)
+	preview.setup(skin_id)
+	preview_slot.add_child(preview)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = title_txt
+	UIStyle.apply_display_font(name_lbl, 21 if not is_featured else 24, accent if equipped else (UIStyle.COL_TEXT_BRIGHT if (unlocked or affordable) else UIStyle.COL_TEXT_DIM), equipped)
+
+	var sub_lbl: Label = Label.new()
+	sub_lbl.text = sub_txt
+	UIStyle.apply_body_font(sub_lbl, 16 if not is_featured else 18, UIStyle.COL_TEXT_SUB if (unlocked or affordable) else UIStyle.COL_TEXT_DIM, true)
+
+	var btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	btn.custom_minimum_size = Vector2(220.0 if is_featured else 0.0, 56.0)
+	if equipped:
+		btn.text = "EQUIPPED"
+		btn.disabled = true
+		btn.setup_style(COL_GOLD, false, 18, 14, 14, 10, 12.0, 0.24, "check", 20)
+		btn.set_disabled_accent(COL_GOLD, COL_GOLD, "panel_topbar_gold")
+	elif unlocked:
+		btn.text = "EQUIP"
+		btn.disabled = false
+		btn.setup_style(accent, true, 19, 14, 16, 10, 14.0, 0.36, "core", 22)
+		_attach_button_juice(btn)
+		btn.pressed.connect(func() -> void:
+			if SaveManager.equip_skin(skin_id):
+				AudioManager.play_card_select()
+		)
+	elif affordable:
+		btn.text = "UNLOCK  %d" % cost
+		btn.disabled = false
+		btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 16.0, 0.42, "crystal", 22, "btn_gold")
+		_attach_button_juice(btn)
+		btn.pressed.connect(func() -> void:
+			if SaveManager.unlock_skin(skin_id):
+				AudioManager.play_upgrade_buy()
+		)
+	else:
+		btn.text = "%d" % cost
+		btn.disabled = true
+		btn.setup_style(accent, false, 19, 14, 14, 10, 0.0, 0.0, "crystal", 22, "btn_gray")
+
+	if is_featured:
+		var row: HBoxContainer = HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 18)
+		tile.add_child(row)
+		row.add_child(preview_slot)
+
+		var info_v: VBoxContainer = VBoxContainer.new()
+		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_v.alignment = BoxContainer.ALIGNMENT_CENTER
+		info_v.add_theme_constant_override("separation", 4)
+		row.add_child(info_v)
+		info_v.add_child(name_lbl)
+		info_v.add_child(sub_lbl)
+
+		var tag_lbl: Label = Label.new()
+		tag_lbl.text = "PRESTIGE THEME"
+		UIStyle.apply_label_font(tag_lbl, 14, COL_GOLD, true)
+		info_v.add_child(tag_lbl)
+
+		row.add_child(btn)
+	else:
+		var tv: VBoxContainer = VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 12)
+		tile.add_child(tv)
+
+		var hdr: HBoxContainer = HBoxContainer.new()
+		hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+		hdr.add_theme_constant_override("separation", 14)
+		tv.add_child(hdr)
+		hdr.add_child(preview_slot)
+
+		var info_v: VBoxContainer = VBoxContainer.new()
+		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_v.alignment = BoxContainer.ALIGNMENT_CENTER
+		info_v.add_theme_constant_override("separation", 4)
+		hdr.add_child(info_v)
+		info_v.add_child(name_lbl)
+		info_v.add_child(sub_lbl)
+
+		tv.add_child(btn)
+
+	return tile
 
 
 func _build_upgrade_overlay() -> void:

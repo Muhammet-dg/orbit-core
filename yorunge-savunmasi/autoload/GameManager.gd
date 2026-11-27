@@ -25,6 +25,7 @@ signal overdrive_changed(charge_ratio: float, is_active: bool, time_ratio: float
 signal overdrive_activated()
 signal overdrive_ended()
 signal bonus_cache_changed(count: int)
+signal streak_changed(streak_count: int, multiplier: float, tiered_up: bool, was_reset: bool)
 
 const BASE_DAMAGE: float = 16.0
 const BASE_FIRE_RATE: float = 3.2
@@ -32,6 +33,9 @@ const BASE_MAX_HP: float = 100.0
 const BASE_MAGNET_RANGE: float = 250.0
 const OVERDRIVE_MAX_CHARGE: float = 100.0
 const OVERDRIVE_DURATION: float = 4.0
+const STREAK_TIER_1_KILLS: int = 10
+const STREAK_TIER_2_KILLS: int = 25
+const STREAK_TIER_3_KILLS: int = 50
 
 var state: GameState = GameState.MENU
 var current_wave: int = 1
@@ -76,6 +80,11 @@ var boss_overdrive_ad_used_wave: int = -1
 var bonus_caches_earned: int = 0
 var bonus_cache_opened: bool = false
 
+# No-Hit Kill Streak Multiplier state
+var no_hit_kill_streak: int = 0
+var best_run_streak: int = 0
+var score_multiplier: float = 1.0
+
 
 func _process(delta: float) -> void:
 	if state != GameState.PLAYING:
@@ -117,6 +126,13 @@ func start_new_run() -> void:
 	bonus_caches_earned = 0
 	bonus_cache_opened = false
 
+	no_hit_kill_streak = 0
+	best_run_streak = 0
+	score_multiplier = 1.0
+
+	SaveManager.ensure_daily_missions_current()
+	SaveManager.record_mission_progress("wave", current_wave, true)
+
 	damage_mult = SaveManager.get_meta_damage_multiplier()
 	fire_rate_mult = SaveManager.get_meta_fire_rate_multiplier()
 	max_hp = BASE_MAX_HP + SaveManager.get_meta_max_hp_bonus()
@@ -138,6 +154,7 @@ func start_new_run() -> void:
 	hp_changed.emit(current_hp, max_hp)
 	overdrive_changed.emit(0.0, false, 0.0)
 	bonus_cache_changed.emit(0)
+	streak_changed.emit(0, 1.0, false, false)
 	stats_updated.emit()
 
 
@@ -164,9 +181,41 @@ func add_score(points: int) -> void:
 	score_changed.emit(score)
 
 
+func get_multiplier_for_streak(streak_count: int) -> float:
+	if streak_count >= STREAK_TIER_3_KILLS:
+		return 3.0
+	if streak_count >= STREAK_TIER_2_KILLS:
+		return 2.0
+	if streak_count >= STREAK_TIER_1_KILLS:
+		return 1.5
+	return 1.0
+
+
+func register_enemy_kill(base_score: int) -> int:
+	enemies_killed += 1
+	no_hit_kill_streak += 1
+	best_run_streak = maxi(best_run_streak, no_hit_kill_streak)
+
+	var new_mult: float = get_multiplier_for_streak(no_hit_kill_streak)
+	var tiered_up: bool = new_mult > score_multiplier
+	score_multiplier = new_mult
+
+	var awarded: int = maxi(1, int(round(float(base_score) * score_multiplier)))
+	add_score(awarded)
+
+	SaveManager.record_mission_progress("kills", 1)
+	SaveManager.record_mission_progress("streak", no_hit_kill_streak, true)
+
+	if tiered_up:
+		AudioManager.play_sfx("card_select", -5.0, 1.12, 1.24, 0)
+	streak_changed.emit(no_hit_kill_streak, score_multiplier, tiered_up, false)
+	return awarded
+
+
 func add_run_crystals(raw_amount: int) -> int:
 	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult)))
 	run_crystals += gained
+	SaveManager.record_mission_progress("crystals", gained)
 	run_crystals_changed.emit(run_crystals)
 	return gained
 
@@ -192,6 +241,7 @@ func activate_overdrive() -> bool:
 	overdrive_charge = 0.0
 	overdrive_active = true
 	overdrive_time_left = OVERDRIVE_DURATION
+	SaveManager.record_mission_progress("overdrive", 1)
 	AudioManager.play_overdrive()
 	request_shake(16.0, 0.32)
 	overdrive_changed.emit(0.0, true, 1.0)
@@ -211,6 +261,7 @@ func grant_instant_boss_overdrive() -> void:
 
 func record_supply_comet_destroyed() -> void:
 	bonus_caches_earned += 1
+	SaveManager.record_mission_progress("comets", 1)
 	bonus_cache_changed.emit(bonus_caches_earned)
 
 
@@ -237,6 +288,11 @@ func damage_core(amount: float) -> void:
 	if state != GameState.PLAYING or invuln_timer > 0.0 or current_hp <= 0.0:
 		return
 	current_hp = maxf(0.0, current_hp - amount)
+	if no_hit_kill_streak > 0 or score_multiplier > 1.0:
+		var had_mult: bool = score_multiplier > 1.0
+		no_hit_kill_streak = 0
+		score_multiplier = 1.0
+		streak_changed.emit(0, 1.0, false, had_mult)
 	hp_changed.emit(current_hp, max_hp)
 	core_damaged_fx.emit()
 	AudioManager.play_core_hit()
@@ -294,6 +350,8 @@ func double_run_crystals() -> void:
 func advance_wave() -> void:
 	current_wave += 1
 	reroll_used_this_wave = false
+	SaveManager.record_mission_progress("wave", current_wave, true)
+	SaveManager.save_data()
 	wave_changed.emit(current_wave)
 
 

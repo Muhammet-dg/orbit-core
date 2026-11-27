@@ -40,7 +40,8 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 	if is_prismatic:
 		_color = Color(1.55, 0.55, 1.55, 1.0) if not is_crit else Color(1.75, 1.38, 0.45, 1.0)
 	else:
-		_color = Color(1.65, 1.32, 0.35, 1.0) if is_crit else Color(0.0, 1.45, 1.65, 1.0)
+		var skin: Dictionary = CoreSkinDatabase.get_skin(SaveManager.equipped_skin)
+		_color = Color(1.85, 1.48, 0.48, 1.0) if is_crit else (skin["projectile_hdr"] as Color)
 	_trail.clear()
 	for _i: int in range(TRAIL_POINTS):
 		_trail.append(spawn_pos)
