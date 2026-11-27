@@ -76,6 +76,16 @@ const _SVG_DEFS: Dictionary = {
 		<polyline points="4,16.5 9,11.5 13,14.5 20,7.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
 		<polyline points="15.2,7.5 20,7.5 20,12.3" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
 	</svg>""",
+
+	"settings": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<circle cx="12" cy="12" r="3.4" fill="#FFFFFF" fill-opacity="0.22" stroke="#FFFFFF" stroke-width="2.2"/>
+		<path d="M10.4 3.5h3.2l.6 2.3 2 .8 2-1.2 2.3 2.3-1.2 2 .8 2 2.3.6v3.2l-2.3.6-.8 2 1.2 2-2.3 2.3-2-1.2-2 .8-.6 2.3h-3.2l-.6-2.3-2-.8-2 1.2-2.3-2.3 1.2-2-.8-2-2.3-.6v-3.2l2.3-.6.8-2-1.2-2 2.3-2.3 2 1.2 2-.8z" stroke="#FFFFFF" stroke-width="1.9" stroke-linejoin="miter"/>
+	</svg>""",
+
+	"upgrades": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<polyline points="5.5,14 12,7.5 18.5,14" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+		<polyline points="5.5,19.5 12,13 18.5,19.5" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter"/>
+	</svg>""",
 }
 
 static var _svg_cache: Dictionary = {}
