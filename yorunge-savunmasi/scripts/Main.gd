@@ -169,6 +169,7 @@ func _connect_signals() -> void:
 	_core.frost_nova_emitted.connect(_on_core_frost_nova)
 	_core.drone_impact.connect(_on_drone_impact)
 	_core.beam_impact.connect(_on_beam_impact)
+	_core.passive_fx_requested.connect(_on_core_passive_fx)
 
 	_wave_manager.spawn_enemy_requested.connect(_on_spawn_enemy_requested)
 	_wave_manager.boss_warning_started.connect(_on_boss_warning_started)
@@ -190,6 +191,7 @@ func _connect_signals() -> void:
 	GameManager.overdrive_ended.connect(_on_overdrive_ended)
 	GameManager.streak_changed.connect(_on_streak_changed)
 	GameManager.ship_tier_changed.connect(_on_ship_tier_changed)
+	GameManager.aegis_shield_broken.connect(_on_aegis_shield_broken)
 
 	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
 	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
@@ -404,12 +406,13 @@ func _start_new_run() -> void:
 	_show_wave_banner("WAVE 1", COL_CYAN)
 
 
-func _on_core_projectile_fired(pos: Vector2, dir: Vector2, damage: float, is_crit: bool, pierce: int, ricochet: int) -> void:
+func _on_core_projectile_fired(pos: Vector2, dir: Vector2, damage: float, is_crit: bool, pierce: int, ricochet: int, weapon_style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER) -> void:
 	var proj: Projectile = PROJECTILE_SCENE.instantiate() as Projectile
 	_projectile_container.add_child(proj)
-	proj.setup(pos, dir, damage, is_crit, pierce, ricochet)
+	proj.setup(pos, dir, damage, is_crit, pierce, ricochet, weapon_style)
 	proj.impact_fx_requested.connect(_on_projectile_impact)
 	proj.ricochet_fx_requested.connect(_on_projectile_ricochet)
+	proj.splash_explosion_requested.connect(_on_projectile_splash)
 
 
 func _on_projectile_impact(world_pos: Vector2, color: Color, is_crit: bool) -> void:
@@ -419,6 +422,28 @@ func _on_projectile_impact(world_pos: Vector2, color: Color, is_crit: bool) -> v
 func _on_projectile_ricochet(world_pos: Vector2, color: Color) -> void:
 	_effects.spawn_shockwave(world_pos, 8.0, 62.0, color, 0.22, 4.2, 0.10)
 	_effects.spawn_explosion(world_pos, color, 10, 260.0, 0.65)
+
+
+func _on_projectile_splash(world_pos: Vector2, radius: float, color: Color) -> void:
+	_effects.spawn_shockwave(world_pos, 14.0, radius, color, 0.32, 6.5, 0.14)
+	_effects.spawn_explosion(world_pos, color, 18, 280.0, 0.95)
+	GameManager.request_shake(5.0, 0.10)
+
+
+func _on_core_passive_fx(world_pos: Vector2, color: Color, kind: String) -> void:
+	if kind == "burn":
+		_effects.spawn_impact_sparks(world_pos, color, false)
+	elif kind == "heal":
+		_effects.spawn_shockwave(Vector2.ZERO, 48.0, 122.0, color, 0.45, 4.2, 0.08)
+
+
+func _on_aegis_shield_broken() -> void:
+	_effects.spawn_shockwave(Vector2.ZERO, 54.0, 265.0, COL_CYAN, 0.42, 10.0, 0.16)
+	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 26, 360.0, 1.15)
+	if _text_container != null:
+		var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+		_text_container.add_child(ft)
+		ft.call("setup", "AEGIS BLOCK!", Vector2(0.0, -145.0), COL_CYAN, true)
 
 
 func _on_drone_impact(world_pos: Vector2, color: Color, is_cryo: bool) -> void:
@@ -2583,9 +2608,9 @@ func _build_skins_overlay() -> void:
 	hdr_row.add_child(UIIcons.make_icon_rect("core", 36, COL_CYAN))
 
 	var title: Label = Label.new()
-	title.text = "SHIP SKINS"
+	title.text = "SHIP & CORE SKINS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UIStyle.apply_display_font(title, 36, COL_CYAN, true)
+	UIStyle.apply_display_font(title, 34, COL_CYAN, true)
 	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.90, 1.0, 0.36))
 	title.add_theme_constant_override("shadow_offset_x", 0)
 	title.add_theme_constant_override("shadow_offset_y", 0)
@@ -2609,9 +2634,9 @@ func _build_skins_overlay() -> void:
 	wallet_h.add_child(_skins_wallet_label)
 
 	var sub: Label = Label.new()
-	sub.text = "5 SHIP MODELS  •  5 EVOLUTION STAGES EACH"
+	sub.text = "5 CLASS SETS  •  UNIQUE WEAPON, SHIP & CORE PASSIVE"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_body_font(sub, 19, UIStyle.COL_TEXT_SUB, true)
+	UIStyle.apply_body_font(sub, 18, UIStyle.COL_TEXT_SUB, true)
 	vb.add_child(sub)
 
 	# Interactive 5-Stage Evolution Preview Bar (LV 1 .. LV 5)
@@ -2701,7 +2726,8 @@ func _rebuild_skins_content() -> void:
 func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	var skin: Dictionary = CoreSkinDatabase.get_skin(skin_id)
 	var title_txt: String = str(skin["title"])
-	var sub_txt: String = str(skin["subtitle"])
+	var weapon_name: String = str(skin["weapon_name"])
+	var passive_name: String = str(skin["passive_name"])
 	var cost: int = int(skin["cost"])
 	var accent: Color = skin["accent"] as Color
 	var card_key: String = str(skin["card_key"])
@@ -2710,33 +2736,38 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	var unlocked: bool = SaveManager.is_skin_unlocked(skin_id)
 	var equipped: bool = SaveManager.equipped_skin == skin_id
 	var affordable: bool = SaveManager.can_afford_skin(skin_id)
+	var lit: bool = unlocked or affordable
 
 	var tile: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var frame_key: String = card_key if (unlocked or affordable) else "card_dim"
-	var glow_alpha: float = 0.34 if equipped else (0.20 if (unlocked or affordable) else 0.0)
+	var frame_key: String = card_key if lit else "card_dim"
+	var glow_alpha: float = 0.34 if equipped else (0.20 if lit else 0.0)
 	tile.configure_pixel(frame_key, 20, 16, Color(accent.r, accent.g, accent.b, glow_alpha), 20 if equipped else (14 if glow_alpha > 0.0 else 0))
 
 	var preview_slot: PanelContainer = PanelContainer.new()
-	preview_slot.custom_minimum_size = Vector2(110.0, 110.0)
+	preview_slot.custom_minimum_size = Vector2(126.0, 112.0)
 	preview_slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	preview_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key if (unlocked or affordable) else "slot_dim", 5, 5))
+	preview_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key if lit else "slot_dim", 5, 5))
 
 	var preview: CoreSkinDatabase.SkinPreview = CoreSkinDatabase.SkinPreview.new()
-	preview.custom_minimum_size = Vector2(98.0, 98.0)
+	preview.custom_minimum_size = Vector2(114.0, 100.0)
 	preview.setup(skin_id, _skins_preview_tier)
 	preview_slot.add_child(preview)
 
 	var name_lbl: Label = Label.new()
 	name_lbl.text = title_txt
-	UIStyle.apply_display_font(name_lbl, 21 if not is_featured else 24, accent if equipped else (UIStyle.COL_TEXT_BRIGHT if (unlocked or affordable) else UIStyle.COL_TEXT_DIM), equipped)
+	UIStyle.apply_display_font(name_lbl, 20 if not is_featured else 23, accent if equipped else (UIStyle.COL_TEXT_BRIGHT if lit else UIStyle.COL_TEXT_DIM), equipped)
 
-	var sub_lbl: Label = Label.new()
-	sub_lbl.text = sub_txt
-	UIStyle.apply_body_font(sub_lbl, 16 if not is_featured else 18, UIStyle.COL_TEXT_SUB if (unlocked or affordable) else UIStyle.COL_TEXT_DIM, true)
+	var weap_lbl: Label = Label.new()
+	weap_lbl.text = "WEAPON: %s" % weapon_name
+	UIStyle.apply_label_font(weap_lbl, 14 if not is_featured else 16, accent.lightened(0.18) if lit else UIStyle.COL_TEXT_DIM, true)
+
+	var pas_lbl: Label = Label.new()
+	pas_lbl.text = "CORE: %s" % passive_name
+	UIStyle.apply_body_font(pas_lbl, 15 if not is_featured else 17, UIStyle.COL_TEXT_SUB if lit else UIStyle.COL_TEXT_DIM, true)
 
 	var btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
-	btn.custom_minimum_size = Vector2(220.0 if is_featured else 0.0, 56.0)
+	btn.custom_minimum_size = Vector2(210.0 if is_featured else 0.0, 54.0)
 	if equipped:
 		btn.text = "EQUIPPED"
 		btn.disabled = true
@@ -2768,7 +2799,7 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	if is_featured:
 		var row: HBoxContainer = HBoxContainer.new()
 		row.alignment = BoxContainer.ALIGNMENT_CENTER
-		row.add_theme_constant_override("separation", 18)
+		row.add_theme_constant_override("separation", 16)
 		tile.add_child(row)
 		row.add_child(preview_slot)
 
@@ -2778,12 +2809,8 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		info_v.add_theme_constant_override("separation", 4)
 		row.add_child(info_v)
 		info_v.add_child(name_lbl)
-		info_v.add_child(sub_lbl)
-
-		var tag_lbl: Label = Label.new()
-		tag_lbl.text = "PRESTIGE THEME"
-		UIStyle.apply_label_font(tag_lbl, 14, COL_GOLD, true)
-		info_v.add_child(tag_lbl)
+		info_v.add_child(weap_lbl)
+		info_v.add_child(pas_lbl)
 
 		row.add_child(btn)
 	else:
@@ -2793,7 +2820,7 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 
 		var hdr: HBoxContainer = HBoxContainer.new()
 		hdr.alignment = BoxContainer.ALIGNMENT_CENTER
-		hdr.add_theme_constant_override("separation", 14)
+		hdr.add_theme_constant_override("separation", 12)
 		tv.add_child(hdr)
 		hdr.add_child(preview_slot)
 
@@ -2803,7 +2830,8 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		info_v.add_theme_constant_override("separation", 4)
 		hdr.add_child(info_v)
 		info_v.add_child(name_lbl)
-		info_v.add_child(sub_lbl)
+		info_v.add_child(weap_lbl)
+		info_v.add_child(pas_lbl)
 
 		tv.add_child(btn)
 

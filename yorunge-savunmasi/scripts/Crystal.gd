@@ -40,7 +40,7 @@ func _process(delta: float) -> void:
 	_spin_angle += _spin_speed * delta
 
 	var dist_to_core: float = global_position.length()
-	if not _magnetized and (force_collect or (_age > 0.16 and dist_to_core <= GameManager.magnet_range)):
+	if not _magnetized and (force_collect or (_age > 0.16 and dist_to_core <= GameManager.get_effective_magnet_range())):
 		_magnetized = true
 
 	if _magnetized:

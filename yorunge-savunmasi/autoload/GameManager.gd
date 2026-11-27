@@ -27,6 +27,8 @@ signal overdrive_ended()
 signal bonus_cache_changed(count: int)
 signal streak_changed(streak_count: int, multiplier: float, tiered_up: bool, was_reset: bool)
 signal ship_tier_changed(new_tier: int)
+signal aegis_shield_changed(charges: int)
+signal aegis_shield_broken()
 
 const BASE_DAMAGE: float = 16.0
 const BASE_FIRE_RATE: float = 3.2
@@ -86,8 +88,9 @@ var no_hit_kill_streak: int = 0
 var best_run_streak: int = 0
 var score_multiplier: float = 1.0
 
-# Visual Spacecraft Evolution Tier (1..5, purely cosmetic)
+# Visual Spacecraft Evolution Tier (1..5) & Active Class Core Passive state
 var ship_tier: int = 1
+var aegis_shield_charges: int = 0
 
 
 func _process(delta: float) -> void:
@@ -134,6 +137,7 @@ func start_new_run() -> void:
 	best_run_streak = 0
 	score_multiplier = 1.0
 	ship_tier = 1
+	aegis_shield_charges = 1 if get_active_core_passive() == CoreSkinDatabase.CorePassive.AEGIS_SHIELD else 0
 
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.record_mission_progress("wave", current_wave, true)
@@ -161,7 +165,22 @@ func start_new_run() -> void:
 	bonus_cache_changed.emit(0)
 	streak_changed.emit(0, 1.0, false, false)
 	ship_tier_changed.emit(ship_tier)
+	aegis_shield_changed.emit(aegis_shield_charges)
 	stats_updated.emit()
+
+
+func get_active_weapon_style() -> int:
+	return CoreSkinDatabase.get_weapon_style(SaveManager.equipped_skin)
+
+
+func get_active_core_passive() -> int:
+	return CoreSkinDatabase.get_core_passive(SaveManager.equipped_skin)
+
+
+func get_effective_magnet_range() -> float:
+	if get_active_core_passive() == CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
+		return magnet_range * 1.35
+	return magnet_range
 
 
 func get_in_run_ship_tier() -> int:
@@ -245,6 +264,8 @@ func add_run_crystals(raw_amount: int) -> int:
 	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult)))
 	run_crystals += gained
 	SaveManager.record_mission_progress("crystals", gained)
+	if get_active_core_passive() == CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
+		add_overdrive_charge(1.8)
 	run_crystals_changed.emit(run_crystals)
 	return gained
 
@@ -316,6 +337,14 @@ func open_bonus_cache() -> int:
 func damage_core(amount: float) -> void:
 	if state != GameState.PLAYING or invuln_timer > 0.0 or current_hp <= 0.0:
 		return
+	if aegis_shield_charges > 0:
+		aegis_shield_charges -= 1
+		invuln_timer = 0.65
+		aegis_shield_changed.emit(aegis_shield_charges)
+		aegis_shield_broken.emit()
+		AudioManager.play_frost_nova()
+		request_shake(12.0, 0.22)
+		return
 	current_hp = maxf(0.0, current_hp - amount)
 	if no_hit_kill_streak > 0 or score_multiplier > 1.0:
 		var had_mult: bool = score_multiplier > 1.0
@@ -379,6 +408,9 @@ func double_run_crystals() -> void:
 func advance_wave() -> void:
 	current_wave += 1
 	reroll_used_this_wave = false
+	if get_active_core_passive() == CoreSkinDatabase.CorePassive.AEGIS_SHIELD:
+		aegis_shield_charges = 1
+		aegis_shield_changed.emit(aegis_shield_charges)
 	SaveManager.record_mission_progress("wave", current_wave, true)
 	SaveManager.save_data()
 	wave_changed.emit(current_wave)

@@ -3,11 +3,13 @@ extends Area2D
 
 signal impact_fx_requested(world_pos: Vector2, color: Color, is_crit: bool)
 signal ricochet_fx_requested(world_pos: Vector2, color: Color)
+signal splash_explosion_requested(world_pos: Vector2, radius: float, color: Color)
 
 const SPEED: float = 1380.0
 const MAX_LIFETIME: float = 2.6
 const MAX_DISTANCE: float = 1450.0
 const RICOCHET_RADIUS: float = 560.0
+const MORTAR_SPLASH_RADIUS: float = 132.0
 const TRAIL_POINTS: int = 7
 
 var damage: float = 16.0
@@ -15,20 +17,31 @@ var is_crit: bool = false
 var pierce_left: int = 0
 var ricochet_left: int = 0
 var is_prismatic: bool = false
+var weapon_style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER
 
 var _direction: Vector2 = Vector2.RIGHT
+var _speed: float = SPEED
+var _max_lifetime: float = MAX_LIFETIME
+var _max_distance: float = MAX_DISTANCE
+var _knockback_mult: float = 1.0
 var _lifetime: float = 0.0
 var _destroyed: bool = false
 var _hit_target_ids: Array[int] = []
 var _trail: Array[Vector2] = []
 var _color: Color = Color(0.0, 1.45, 1.65, 1.0)
 
+# Void Glaive boomerang state
+var _glaive_returning: bool = false
+var _glaive_spin: float = 0.0
+var _glaive_curve_sign: float = 1.0
+var _glaive_outbound_time: float = 0.52
+
 
 func _ready() -> void:
 	area_entered.connect(_on_area_entered)
 
 
-func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int, ricochet: int) -> void:
+func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int, ricochet: int, style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER) -> void:
 	global_position = spawn_pos
 	_direction = dir.normalized()
 	rotation = _direction.angle()
@@ -36,12 +49,42 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 	is_crit = crit
 	pierce_left = pierce
 	ricochet_left = ricochet
+	weapon_style = style
 	is_prismatic = GameManager.has_prism_lance
+
+	# Configure per-weapon physics & feel
+	_speed = SPEED
+	_max_lifetime = MAX_LIFETIME
+	_max_distance = MAX_DISTANCE
+	_knockback_mult = 1.0
+	_glaive_returning = false
+	_glaive_spin = 0.0
+	_glaive_curve_sign = 1.0 if (randf() > 0.5) else -1.0
+
+	match weapon_style:
+		CoreSkinDatabase.WeaponStyle.SOLAR_SCATTER:
+			_speed = 1220.0
+			_max_lifetime = 0.72
+			_max_distance = 660.0
+			_knockback_mult = 1.85
+		CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
+			_speed = 920.0
+			_max_lifetime = 2.4
+			_max_distance = 980.0
+			_knockback_mult = 0.75
+			pierce_left = maxi(pierce, 8)
+		CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
+			_speed = 860.0
+			_max_lifetime = 2.4
+			_max_distance = 1350.0
+			_knockback_mult = 1.35
+
 	if is_prismatic:
 		_color = Color(1.55, 0.55, 1.55, 1.0) if not is_crit else Color(1.75, 1.38, 0.45, 1.0)
 	else:
 		var skin: Dictionary = CoreSkinDatabase.get_skin(SaveManager.equipped_skin)
 		_color = Color(1.85, 1.48, 0.48, 1.0) if is_crit else (skin["projectile_hdr"] as Color)
+
 	_trail.clear()
 	for _i: int in range(TRAIL_POINTS):
 		_trail.append(spawn_pos)
@@ -52,7 +95,39 @@ func _physics_process(delta: float) -> void:
 	if _destroyed:
 		return
 	_lifetime += delta
-	global_position += _direction * SPEED * delta
+
+	match weapon_style:
+		CoreSkinDatabase.WeaponStyle.SOLAR_SCATTER:
+			# Fiery shotgun pellets decelerate slightly over range
+			_speed = maxf(540.0, _speed - 620.0 * delta)
+			global_position += _direction * _speed * delta
+		CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
+			_glaive_spin += 20.0 * delta * _glaive_curve_sign
+			if not _glaive_returning:
+				var out_t: float = clampf(_lifetime / _glaive_outbound_time, 0.0, 1.0)
+				var cur_spd: float = lerpf(960.0, 180.0, out_t)
+				var lateral: Vector2 = Vector2(-_direction.y, _direction.x) * _glaive_curve_sign
+				global_position += (_direction * cur_spd + lateral * (120.0 * sin(out_t * PI))) * delta
+				if _lifetime >= _glaive_outbound_time:
+					_glaive_returning = true
+					_hit_target_ids.clear()  # Slice enemies a second time on return sweep!
+			else:
+				var to_core: Vector2 = -global_position
+				var dist_core: float = to_core.length()
+				if dist_core <= 56.0:
+					_destroyed = true
+					queue_free()
+					return
+				var ret_dir: Vector2 = to_core / maxf(dist_core, 0.001)
+				var ret_time: float = _lifetime - _glaive_outbound_time
+				var ret_spd: float = minf(1220.0, 420.0 + ret_time * 1300.0)
+				var curve_side: Vector2 = Vector2(-ret_dir.y, ret_dir.x) * (-_glaive_curve_sign)
+				var curve_fade: float = clampf(1.0 - ret_time * 1.4, 0.0, 1.0)
+				_direction = (ret_dir + curve_side * (0.36 * curve_fade)).normalized()
+				global_position += _direction * ret_spd * delta
+				rotation = _direction.angle()
+		_:
+			global_position += _direction * _speed * delta
 
 	if is_prismatic:
 		var hue: float = fmod(_lifetime * 2.4 + global_position.length() * 0.0008, 1.0)
@@ -63,7 +138,7 @@ func _physics_process(delta: float) -> void:
 	if _trail.size() > TRAIL_POINTS:
 		_trail.pop_back()
 
-	if _lifetime >= MAX_LIFETIME or global_position.length() > MAX_DISTANCE:
+	if _lifetime >= _max_lifetime or global_position.length() > _max_distance:
 		_destroyed = true
 		queue_free()
 		return
@@ -84,6 +159,8 @@ func _on_area_entered(area: Area2D) -> void:
 			return
 		_hit_target_ids.append(comet_id)
 		comet.take_damage(damage, is_crit)
+		if weapon_style == CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
+			_trigger_mortar_splash(comet_id)
 		impact_fx_requested.emit(global_position, Color(1.65, 1.32, 0.35, 1.0), is_crit)
 		if is_crit:
 			AudioManager.play_crit()
@@ -103,7 +180,9 @@ func _on_area_entered(area: Area2D) -> void:
 		return
 	_hit_target_ids.append(enemy_id)
 
-	enemy.take_damage(damage, _direction, is_crit, 1.0)
+	enemy.take_damage(damage, _direction, is_crit, _knockback_mult)
+	if weapon_style == CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
+		_trigger_mortar_splash(enemy_id)
 	impact_fx_requested.emit(global_position, _color, is_crit)
 
 	if is_crit:
@@ -116,7 +195,40 @@ func _on_area_entered(area: Area2D) -> void:
 	_handle_post_hit()
 
 
+func _trigger_mortar_splash(direct_target_id: int) -> void:
+	var splash_dmg: float = damage * 0.65
+	var splash_r_sq: float = MORTAR_SPLASH_RADIUS * MORTAR_SPLASH_RADIUS
+	for node: Node in get_tree().get_nodes_in_group("enemies"):
+		if not (node is Enemy):
+			continue
+		var other: Enemy = node as Enemy
+		if not other.is_alive() or other.get_instance_id() == direct_target_id:
+			continue
+		if global_position.distance_squared_to(other.global_position) <= splash_r_sq:
+			var push_dir: Vector2 = (other.global_position - global_position).normalized()
+			if push_dir == Vector2.ZERO:
+				push_dir = _direction
+			other.take_damage(splash_dmg, push_dir, false, 0.9)
+	splash_explosion_requested.emit(global_position, MORTAR_SPLASH_RADIUS, _color)
+	AudioManager.play_sfx("explosion", -9.5, 1.15, 1.35, 65)
+
+
 func _handle_post_hit() -> void:
+	if weapon_style == CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
+		# Glaive naturally slices through enemies on outbound & return sweeps!
+		if pierce_left > 0:
+			pierce_left -= 1
+			return
+		# If out of pierce, start returning early if still outbound
+		if not _glaive_returning:
+			_glaive_returning = true
+			_glaive_outbound_time = _lifetime
+			_hit_target_ids.clear()
+			return
+		_destroyed = true
+		queue_free()
+		return
+
 	if pierce_left > 0:
 		pierce_left -= 1
 		return
@@ -167,22 +279,101 @@ func _find_ricochet_target() -> Enemy:
 
 
 func _draw() -> void:
+	match weapon_style:
+		CoreSkinDatabase.WeaponStyle.SOLAR_SCATTER:
+			_draw_solar_pellet()
+		CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
+			_draw_void_glaive()
+		CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
+			_draw_bio_mortar()
+		_:
+			_draw_pulse_laser()
+
+
+func _draw_pulse_laser() -> void:
 	var core_len: float = 29.0 if is_prismatic else (24.0 if is_crit else 19.0)
 	var core_w: float = 7.4 if is_prismatic else (6.5 if is_crit else 4.8)
 
-	# Draw smooth glowing tail
 	if _trail.size() >= 2:
 		for i: int in range(_trail.size() - 1):
 			var p1: Vector2 = to_local(_trail[i])
 			var p2: Vector2 = to_local(_trail[i + 1])
 			var t: float = 1.0 - (float(i) / float(_trail.size()))
-			var seg_col: Color = Color(_color.r, _color.g, _color.b, t * 0.58)
-			draw_line(p1, p2, seg_col, core_w * 1.45 * t, true)
+			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.58), core_w * 1.45 * t, true)
 
-	# Outer additive-feel aura capsule
 	draw_line(Vector2(-core_len * 0.7, 0.0), Vector2(core_len * 0.6, 0.0), Color(_color.r, _color.g, _color.b, 0.34), core_w * 3.1, true)
-	# Main neon bolt
 	draw_line(Vector2(-core_len * 0.55, 0.0), Vector2(core_len * 0.55, 0.0), _color, core_w * 1.35, true)
-	# Hot white center
 	draw_line(Vector2(-core_len * 0.35, 0.0), Vector2(core_len * 0.45, 0.0), Color(1.0, 1.0, 1.0, 0.98), core_w * 0.55, true)
 	draw_circle(Vector2(core_len * 0.45, 0.0), core_w * 0.65, Color(1.0, 1.0, 1.0, 0.95))
+
+
+func _draw_solar_pellet() -> void:
+	var fade: float = clampf(1.0 - (_lifetime / maxf(_max_lifetime, 0.1)) * 0.35, 0.45, 1.0)
+	var r: float = (9.5 if is_crit else 7.6) * fade
+
+	if _trail.size() >= 2:
+		for i: int in range(_trail.size() - 1):
+			var p1: Vector2 = to_local(_trail[i])
+			var p2: Vector2 = to_local(_trail[i + 1])
+			var t: float = (1.0 - float(i) / float(_trail.size())) * fade
+			draw_line(p1, p2, Color(_color.r, _color.g * 0.75, _color.b * 0.5, t * 0.62), r * 1.35 * t, true)
+
+	# Fiery teardrop shotgun plasma shard
+	draw_circle(Vector2.ZERO, r * 1.85, Color(_color.r, _color.g * 0.65, _color.b * 0.3, 0.28 * fade))
+	var pts: PackedVector2Array = PackedVector2Array([
+		Vector2(r * 1.55, 0.0),
+		Vector2(0.0, -r * 0.95),
+		Vector2(-r * 1.65, 0.0),
+		Vector2(0.0, r * 0.95),
+	])
+	draw_colored_polygon(pts, _color)
+	draw_circle(Vector2(r * 0.2, 0.0), r * 0.52, Color(1.0, 0.96, 0.82, 0.96))
+
+
+func _draw_void_glaive() -> void:
+	var r: float = 22.0 if is_crit else 18.5
+
+	# Curved ribbon trail
+	if _trail.size() >= 2:
+		for i: int in range(_trail.size() - 1):
+			var p1: Vector2 = to_local(_trail[i])
+			var p2: Vector2 = to_local(_trail[i + 1])
+			var t: float = 1.0 - (float(i) / float(_trail.size()))
+			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.48), r * 0.95 * t, true)
+
+	# Outer spinning crescent energy halo
+	draw_circle(Vector2.ZERO, r * 1.38, Color(_color.r, _color.g, _color.b, 0.22))
+	draw_arc(Vector2.ZERO, r, 0.0, TAU, 24, Color(_color.r, _color.g, _color.b, 0.72), 3.4, true)
+
+	# 4-blade rotating void chakram
+	for k: int in range(4):
+		var a: float = _glaive_spin + float(k) * (PI * 0.5)
+		var blade: PackedVector2Array = PackedVector2Array([
+			Vector2(cos(a), sin(a)) * (r * 0.35),
+			Vector2(cos(a + 0.35), sin(a + 0.35)) * (r * 1.18),
+			Vector2(cos(a + 0.72), sin(a + 0.72)) * (r * 0.82),
+		])
+		draw_colored_polygon(blade, _color)
+		draw_arc(Vector2.ZERO, r * 1.06, a + 0.15, a + 0.78, 6, Color(1.0, 0.85, 1.0, 0.92), 2.4, true)
+
+	# Dark singularity eye + white core ring
+	draw_circle(Vector2.ZERO, r * 0.36, Color(0.05, 0.02, 0.12, 0.98))
+	draw_arc(Vector2.ZERO, r * 0.38, 0.0, TAU, 16, Color(1.0, 0.92, 1.0, 0.96), 2.2, true)
+
+
+func _draw_bio_mortar() -> void:
+	var pulse: float = 1.0 + sin(_lifetime * 22.0) * 0.14
+	var r: float = (14.5 if is_crit else 12.0) * pulse
+
+	if _trail.size() >= 2:
+		for i: int in range(_trail.size() - 1):
+			var p1: Vector2 = to_local(_trail[i])
+			var p2: Vector2 = to_local(_trail[i + 1])
+			var t: float = 1.0 - (float(i) / float(_trail.size()))
+			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.55), r * 1.25 * t, true)
+
+	# Pulsing emerald bio-plasma sphere
+	draw_circle(Vector2.ZERO, r * 1.75, Color(_color.r, _color.g, _color.b, 0.24))
+	draw_circle(Vector2.ZERO, r, _color)
+	draw_arc(Vector2.ZERO, r * 1.18, _lifetime * 8.0, _lifetime * 8.0 + PI * 1.2, 14, Color(0.85, 1.0, 0.92, 0.88), 2.4, true)
+	draw_circle(Vector2.ZERO, r * 0.46, Color(1.0, 1.0, 1.0, 0.96))

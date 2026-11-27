@@ -1,15 +1,35 @@
 class_name CoreSkinDatabase
 extends RefCounted
 
-# Cosmetic neon themes for Core, Orbit Ring, Turret, Projectiles, Drones, and Overdrive Beam.
-# Purely visual: zero gameplay stat modifications.
+# 5 Full Class Sets: Ship Models (Lv.1-5), Core Towers (Lv.1-3), Unique Weapon Firing Styles,
+# and Unique Core Passive Defense Abilities.
+
+enum WeaponStyle {
+	PULSE_BLASTER,
+	SOLAR_SCATTER,
+	VOID_GLAIVE,
+	BIO_MORTAR,
+	CYBER_RAILGUN,
+}
+
+enum CorePassive {
+	AEGIS_SHIELD,
+	SOLAR_AURA,
+	GRAVITY_WELL,
+	NANO_REGEN,
+	GOLDEN_OVERCHARGE,
+}
 
 const DEFAULT_SKIN_ID: String = "neon_cyan"
 const SHIP_ASSET_DIR: String = "res://assets/ships/"
+const CORE_ASSET_DIR: String = "res://assets/cores/"
 const MAX_SHIP_TIER: int = 5
+const MAX_CORE_TIER: int = 3
 const SHIP_WORLD_HEIGHTS: Array[float] = [66.0, 74.0, 82.0, 92.0, 102.0]
+const CORE_WORLD_SIZES: Array[float] = [108.0, 120.0, 132.0]
 
 static var _ship_tex_cache: Dictionary = {}
+static var _core_tex_cache: Dictionary = {}
 
 const SKIN_ORDER: Array[String] = [
 	"neon_cyan",
@@ -23,7 +43,13 @@ const SKINS: Dictionary = {
 	"neon_cyan": {
 		"id": "neon_cyan",
 		"title": "NEON CYAN",
-		"subtitle": "CLASSIC ORBITAL",
+		"subtitle": "AEGIS INTERCEPTOR",
+		"weapon_style": WeaponStyle.PULSE_BLASTER,
+		"weapon_name": "PULSE BLASTER",
+		"weapon_desc": "Fast precision neon laser bolts",
+		"passive_type": CorePassive.AEGIS_SHIELD,
+		"passive_name": "AEGIS SHIELD",
+		"passive_desc": "Blocks 1 hit at start of each wave",
 		"cost": 0,
 		"accent": Color("#00F0FF"),
 		"card_key": "card_cyan",
@@ -41,7 +67,13 @@ const SKINS: Dictionary = {
 	"solar_flare": {
 		"id": "solar_flare",
 		"title": "SOLAR FLARE",
-		"subtitle": "BLAZING CORONA",
+		"subtitle": "HELIOS GUNSHIP",
+		"weapon_style": WeaponStyle.SOLAR_SCATTER,
+		"weapon_name": "SOLAR SCATTER",
+		"weapon_desc": "5-pellet plasma shotgun + knockback",
+		"passive_type": CorePassive.SOLAR_AURA,
+		"passive_name": "THERMAL AURA",
+		"passive_desc": "Burns enemies near the Core",
 		"cost": 250,
 		"accent": Color("#FF8A1E"),
 		"card_key": "card_gold",
@@ -59,7 +91,13 @@ const SKINS: Dictionary = {
 	"void_plasma": {
 		"id": "void_plasma",
 		"title": "VOID PLASMA",
-		"subtitle": "NEBULA RIFT",
+		"subtitle": "SINGULARITY PHANTOM",
+		"weapon_style": WeaponStyle.VOID_GLAIVE,
+		"weapon_name": "VOID GLAIVE",
+		"weapon_desc": "Returning boomerang energy discs",
+		"passive_type": CorePassive.GRAVITY_WELL,
+		"passive_name": "GRAVITY WELL",
+		"passive_desc": "Slows nearby enemies by 25%",
 		"cost": 500,
 		"accent": Color("#B95CFF"),
 		"card_key": "card_purple",
@@ -77,7 +115,13 @@ const SKINS: Dictionary = {
 	"emerald_pulse": {
 		"id": "emerald_pulse",
 		"title": "EMERALD PULSE",
-		"subtitle": "BIO-MATRIX",
+		"subtitle": "GAIA BASTION",
+		"weapon_style": WeaponStyle.BIO_MORTAR,
+		"weapon_name": "BIO-MORTAR",
+		"weapon_desc": "Explosive AoE plasma spheres",
+		"passive_type": CorePassive.NANO_REGEN,
+		"passive_name": "NANO-REGEN",
+		"passive_desc": "Continuously repairs Core HP",
 		"cost": 850,
 		"accent": Color("#4DFF9E"),
 		"card_key": "card_green",
@@ -95,7 +139,13 @@ const SKINS: Dictionary = {
 	"cyber_gold": {
 		"id": "cyber_gold",
 		"title": "CYBER GOLD",
-		"subtitle": "ROYAL AEGIS",
+		"subtitle": "SOVEREIGN CITADEL",
+		"weapon_style": WeaponStyle.CYBER_RAILGUN,
+		"weapon_name": "SOVEREIGN RAIL",
+		"weapon_desc": "Instant piercing lightning lance",
+		"passive_type": CorePassive.GOLDEN_OVERCHARGE,
+		"passive_name": "GOLD OVERCHARGE",
+		"passive_desc": "+35% magnet & bonus Overdrive",
 		"cost": 1400,
 		"accent": Color("#FFD166"),
 		"card_key": "card_gold",
@@ -127,9 +177,30 @@ static func get_skin_cost(skin_id: String) -> int:
 	return int(get_skin(skin_id).get("cost", 0))
 
 
+static func get_weapon_style(skin_id: String) -> int:
+	return int(get_skin(skin_id).get("weapon_style", WeaponStyle.PULSE_BLASTER))
+
+
+static func get_core_passive(skin_id: String) -> int:
+	return int(get_skin(skin_id).get("passive_type", CorePassive.AEGIS_SHIELD))
+
+
+static func ship_tier_to_core_tier(ship_tier: int) -> int:
+	if ship_tier >= 5:
+		return 3
+	if ship_tier >= 3:
+		return 2
+	return 1
+
+
 static func get_ship_world_height(tier: int) -> float:
 	var idx: int = clampi(tier - 1, 0, SHIP_WORLD_HEIGHTS.size() - 1)
 	return SHIP_WORLD_HEIGHTS[idx]
+
+
+static func get_core_world_size(core_tier: int) -> float:
+	var idx: int = clampi(core_tier - 1, 0, CORE_WORLD_SIZES.size() - 1)
+	return CORE_WORLD_SIZES[idx]
 
 
 static func get_ship_texture(skin_id: String, tier: int) -> Texture2D:
@@ -145,7 +216,20 @@ static func get_ship_texture(skin_id: String, tier: int) -> Texture2D:
 	return tex
 
 
-# Animated pixel-art spacecraft + neon orbital halo preview rendered inside the Core Skins modal
+static func get_core_texture(skin_id: String, core_tier: int) -> Texture2D:
+	var safe_id: String = skin_id if SKINS.has(skin_id) else DEFAULT_SKIN_ID
+	var safe_tier: int = clampi(core_tier, 1, MAX_CORE_TIER)
+	var key: String = "%s_core_lv%d" % [safe_id, safe_tier]
+	if _core_tex_cache.has(key):
+		return _core_tex_cache[key] as Texture2D
+	var path: String = "%s%s.png" % [CORE_ASSET_DIR, key]
+	var tex: Texture2D = load(path) as Texture2D
+	if tex != null:
+		_core_tex_cache[key] = tex
+	return tex
+
+
+# Animated paired Core Tower + Orbiting Ship pixel-art preview inside the Arsenal/Skins modal
 class SkinPreview:
 	extends Control
 
@@ -154,7 +238,7 @@ class SkinPreview:
 	var _time: float = 0.0
 
 	func _init() -> void:
-		custom_minimum_size = Vector2(96.0, 96.0)
+		custom_minimum_size = Vector2(104.0, 104.0)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		process_mode = Node.PROCESS_MODE_ALWAYS
@@ -176,25 +260,33 @@ class SkinPreview:
 		var c: Vector2 = size * 0.5
 		var s: float = minf(size.x, size.y) * 0.5
 
-		# Soft neon orbital backing halo
-		draw_circle(c, s * 0.82, Color(accent.r, accent.g, accent.b, 0.14))
-		draw_arc(c, s * 0.84, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.34), 2.0, true)
-		var arc_a: float = _time * 1.15
-		draw_arc(c, s * 0.84, arc_a, arc_a + 0.85, 14, Color(accent.r, accent.g, accent.b, 0.82), 2.6, true)
-		draw_arc(c, s * 0.84, arc_a + PI, arc_a + PI + 0.85, 14, Color(accent.r, accent.g, accent.b, 0.82), 2.6, true)
+		# Neon orbital halo backing
+		draw_circle(c, s * 0.88, Color(accent.r, accent.g, accent.b, 0.12))
+		draw_arc(c, s * 0.88, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.36), 1.8, true)
 
-		var tex: Texture2D = CoreSkinDatabase.get_ship_texture(skin_id, preview_tier)
-		if tex != null:
-			var tex_sz: Vector2 = tex.get_size()
+		# Left/Bottom-Left: Rotating Pixel-Art Core Tower (Lv.1..3)
+		var core_tier: int = CoreSkinDatabase.ship_tier_to_core_tier(preview_tier)
+		var core_tex: Texture2D = CoreSkinDatabase.get_core_texture(skin_id, core_tier)
+		var core_center: Vector2 = Vector2(c.x - s * 0.30, c.y + s * 0.14)
+		var core_dim: float = minf(size.x, size.y) * 0.54
+		if core_tex != null:
+			draw_set_transform(core_center, _time * 0.35, Vector2.ONE)
+			draw_texture_rect(core_tex, Rect2(-core_dim * 0.5, -core_dim * 0.5, core_dim, core_dim), false)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+		# Right/Top-Right: Hovering Pixel-Art Spaceship (Lv.1..5)
+		var ship_tex: Texture2D = CoreSkinDatabase.get_ship_texture(skin_id, preview_tier)
+		if ship_tex != null:
+			var tex_sz: Vector2 = ship_tex.get_size()
 			if tex_sz.x > 0.0 and tex_sz.y > 0.0:
-				var max_dim: float = minf(size.x, size.y) * 0.84
+				var max_dim: float = minf(size.x, size.y) * 0.64
 				var scale_f: float = max_dim / maxf(tex_sz.x, tex_sz.y)
 				var draw_sz: Vector2 = tex_sz * scale_f
-				var bob_y: float = sin(_time * 3.2) * 2.4
-				var draw_pos: Vector2 = Vector2(c.x - draw_sz.x * 0.5, c.y - draw_sz.y * 0.5 + bob_y)
-				draw_texture_rect(tex, Rect2(draw_pos, draw_sz), false)
+				var bob_y: float = sin(_time * 3.4) * 2.5
+				var ship_center: Vector2 = Vector2(c.x + s * 0.34, c.y - s * 0.08 + bob_y)
+				var draw_pos: Vector2 = ship_center - draw_sz * 0.5
+				draw_texture_rect(ship_tex, Rect2(draw_pos, draw_sz), false)
 				return
 
-		# Procedural fallback if texture missing
-		draw_circle(c, s * 0.36, accent)
-		draw_circle(c, s * 0.16, Color(1.0, 1.0, 1.0, 0.94))
+		draw_circle(c, s * 0.34, accent)
+		draw_circle(c, s * 0.14, Color(1.0, 1.0, 1.0, 0.94))

@@ -64,6 +64,7 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 ### Arayüz Varlıkları, Gemi Sprite'ları ve Fontlar (`res://assets/`, `res://fonts/`)
 - `assets/ui/` — 38 adet şeffaf kayıpsız PNG pixel-art UI parçası (9-slice butonlar `btn_*`, modal çerçeveler `panel_popup_*`, üst barlar `panel_topbar*`, yükseltme kartları `card_*`, ikon yuvaları `slot_*`, ilerleme çubukları `bar_frame`/`bar_fill_*` ve piksel ikonlar `icon_*`).
 - `assets/ships/` — 25 adet şeffaf kayıpsız PNG 16-bit pixel-art uzay aracı sprite'ı (`5 farklı model × 5 seviye evrimi`: `neon_cyan_lv1..5`, `solar_flare_lv1..5`, `void_plasma_lv1..5`, `emerald_pulse_lv1..5`, `cyber_gold_lv1..5`).
+- `assets/cores/` — 15 adet şeffaf kayıpsız PNG 16-bit pixel-art merkez kule sprite'ı (`5 sınıf × 3 evrim aşaması`: `neon_cyan_core_lv1..3` … `cyber_gold_core_lv1..3`).
 - `assets/bg/arkaplan.jpg` — Yalnızca Ana Menü'de gösterilen piksel-art uzay/nebula arka plan görseli (oyun içi görünümde gizlenir).
 - `fonts/Orbitron.ttf` & `fonts/Exo2.ttf` — Başlık, skor, sayaç, buton ve hasar metinleri için `Orbitron`; açıklamalar ve yardımcı metinler için `Exo 2`.
 
@@ -145,7 +146,13 @@ Uyumlu iki kart 2. seviyeye ulaştığında prizmatik çerçeveli tek seferlik e
   - **`max_hp` (`MAX HP`):** Seviye başına `+20` başlangıç maksimum canı (taban maliyet: 25 kristal).
   - **`crystal_gain` (`CRYSTALS`):** Seviye başına `+%15` kristal değeri çarpanı (taban maliyet: 35 kristal).
 - **Günlük Görevler & Seri Ödülleri (`DailyMissionDatabase.gd`, `SaveManager.gd`, `Main.gd`):** Her gün otomatik yenilenen 3 kısa görev (Savaş, İlerleme, Aksiyon/Ekonomi); tamamlanan görevler `CLAIM` veya `"2X CLAIM (AD)"` ile toplanır, 3'ü de tamamlandığında ardışık gün serisi artar ve ekstra **Daily Streak Bonus** sandığı açılır.
-- **Kozmetik Gemi Modelleri & 5 Seviyeli Evrim (`CoreSkinDatabase.gd`, `SaveManager.gd`, `GameManager.gd`, `Core.gd`, `Projectile.gd`):** `Neon Cyan` (varsayılan), `Solar Flare` (250), `Void Plasma` (500), `Emerald Pulse` (850), `Cyber Gold` (1400). Her model `assets/ships/` altında 5 kademeli piksel-art evrim sprite'ına sahiptir (`LV 1` → `LV 5`): oyun içinde alınan kartlar ve evrimlerle (0/1/3/6/9+ veya Sinerji Evrimi), Ana Menü'de ise toplam kalıcı yükseltme seviyesiyle otomatik büyüyüp gelişir; **SHIP SKINS** penceresindeki `LV 1–LV 5` seçicisiyle tüm aşamalar canlı önizlenebilir. Oyun dengesini değiştirmez.
+- **5 Tam Sınıf Seti — Gemi, Merkez Kule, Özel Silah Tarzı & Kule Pasifi (`CoreSkinDatabase.gd`, `Core.gd`, `Projectile.gd`, `GameManager.gd`):**
+  1. `Neon Cyan` (ücretsiz): **Pulse Blaster** (seri lazer) + **Aegis Shield** (her dalga başında 1 darbeyi engelleyen kalkan).
+  2. `Solar Flare` (250): **Solar Scatter** (5+ şarapnel pompalı plazma) + **Thermal Aura** (yakındaki düşmanları yakan alan).
+  3. `Void Plasma` (500): **Void Glaive** (dönerek çift vuruş yapan bumerang disk) + **Gravity Well** (%25 yavaşlatan çekim alanı).
+  4. `Emerald Pulse` (850): **Bio-Mortar** (132px alan patlamalı plazma topu) + **Nano-Regen** (sürekli çekirdek can yenilemesi).
+  5. `Cyber Gold` (1400): **Sovereign Rail** (anında delici altın yıldırım mızrağı + sekmede zincir şimşek) + **Gold Overcharge** (+%35 mıknatıs + ekstra Overdrive şarjı).
+  Her sınıf `assets/ships/` altında 5 gemi evrimine ve `assets/cores/` altında 3 merkez kule evrimine (`LV 1–2 → Core Lv.1`, `LV 3–4 → Core Lv.2`, `LV 5 → Core Lv.3`) sahiptir.
 
 ### D. Reklam Soyutlaması (`AdManager.gd`)
 - `show_rewarded(placement: String, on_reward: Callable)` ve `show_interstitial(on_closed: Callable)` fonksiyonları tüm UI akışlarından izole edilmiştir.
