@@ -124,6 +124,7 @@ var _wave_banner_box: PanelContainer
 var _wave_banner_top_rule: UIStyle.AccentDivider
 var _wave_banner_bot_rule: UIStyle.AccentDivider
 var _wave_banner_tween: Tween
+var _boss_banner_tween: Tween
 
 
 func _ready() -> void:
@@ -249,7 +250,13 @@ func _clear_world_entities() -> void:
 	_effects.reset_effects()
 	_boss_active = false
 	_hud_boss_box.visible = false
+	if _boss_banner_tween != null and _boss_banner_tween.is_valid():
+		_boss_banner_tween.kill()
+	if _wave_banner_tween != null and _wave_banner_tween.is_valid():
+		_wave_banner_tween.kill()
 	_boss_banner.visible = false
+	_boss_banner.modulate.a = 1.0
+	_boss_banner.scale = Vector2.ONE
 	_wave_banner.visible = false
 	if _wave_banner_box != null:
 		_wave_banner_box.visible = false
@@ -1108,12 +1115,22 @@ func _open_game_over() -> void:
 		var cache_val: int = GameManager.get_bonus_cache_reward()
 		_go_cache_btn.text = "OPEN BONUS CACHE (+%d)" % cache_val if SaveManager.ads_removed else "OPEN BONUS CACHE (AD)"
 
-	var can_double: bool = GameManager.run_crystals > 0 and not GameManager.crystals_doubled
-	_go_double_btn.visible = can_double
-	_go_double_btn.disabled = not can_double
-	_go_double_btn.text = "2X CRYSTALS (+%d)" % GameManager.run_crystals if SaveManager.ads_removed else "2X CRYSTALS (AD)"
+	_refresh_game_over_double_button()
 
 	_show_overlay(_gameover_overlay)
+
+
+func _refresh_game_over_double_button() -> void:
+	var double_bonus: int = GameManager.get_double_crystals_bonus()
+	if GameManager.crystals_doubled:
+		_go_double_btn.visible = double_bonus > 0
+		_go_double_btn.disabled = true
+		_go_double_btn.text = "DOUBLED (+%d)" % double_bonus
+		return
+	var can_double: bool = double_bonus > 0
+	_go_double_btn.visible = can_double
+	_go_double_btn.disabled = not can_double
+	_go_double_btn.text = "2X CRYSTALS (+%d)" % double_bonus if SaveManager.ads_removed else "2X CRYSTALS (AD)"
 
 
 func _on_open_bonus_cache_pressed() -> void:
@@ -1125,26 +1142,26 @@ func _on_open_bonus_cache_pressed() -> void:
 		_go_cache_btn.disabled = true
 		_go_cache_btn.text = "CACHE OPENED (+%d)" % bonus
 		_go_crystals_value.text = "+%d" % GameManager.run_crystals
+		_refresh_game_over_double_button()
 		var tw: Tween = create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		_go_crystals_value.pivot_offset = _go_crystals_value.size * 0.5
+		_sync_center_pivot(_go_crystals_value)
 		tw.tween_property(_go_crystals_value, "scale", Vector2(1.42, 1.42), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(_go_crystals_value, "scale", Vector2.ONE, 0.18)
 	)
 
 
 func _on_double_crystals_pressed() -> void:
-	if GameManager.crystals_doubled or GameManager.run_crystals <= 0:
+	if GameManager.crystals_doubled or GameManager.get_double_crystals_bonus() <= 0:
 		return
 	AudioManager.play_ui_click()
 	AdManager.show_rewarded("double_crystals", func() -> void:
 		GameManager.double_run_crystals()
-		_go_double_btn.disabled = true
-		_go_double_btn.text = "DOUBLED ✓"
+		_refresh_game_over_double_button()
 		_go_crystals_value.text = "+%d" % GameManager.run_crystals
 		var tw: Tween = create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		_go_crystals_value.pivot_offset = _go_crystals_value.size * 0.5
+		_sync_center_pivot(_go_crystals_value)
 		tw.tween_property(_go_crystals_value, "scale", Vector2(1.38, 1.38), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_property(_go_crystals_value, "scale", Vector2.ONE, 0.18)
 	)
@@ -1270,17 +1287,21 @@ func _show_wave_banner(text: String, color: Color) -> void:
 	_wave_banner_tween.set_parallel(true)
 	_wave_banner_tween.tween_property(anim_node, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_wave_banner_tween.tween_property(anim_node, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_wave_banner_tween.chain().tween_interval(0.85)
-	_wave_banner_tween.set_parallel(true)
+	_wave_banner_tween.set_parallel(false)
+	_wave_banner_tween.tween_interval(0.85)
+	_wave_banner_tween.chain().set_parallel(true)
 	_wave_banner_tween.tween_property(anim_node, "modulate:a", 0.0, 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 	_wave_banner_tween.tween_property(anim_node, "scale", Vector2(1.06, 0.94), 0.28).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	_wave_banner_tween.chain().tween_callback(func() -> void:
+	_wave_banner_tween.set_parallel(false)
+	_wave_banner_tween.tween_callback(func() -> void:
 		anim_node.visible = false
 		_wave_banner.visible = false
 	)
 
 
 func _show_boss_warning(wave: int) -> void:
+	if _boss_banner_tween != null and _boss_banner_tween.is_valid():
+		_boss_banner_tween.kill()
 	var lbl: Label = _boss_banner.get_node("VBox/Title") as Label
 	var sub: Label = _boss_banner.get_node("VBox/Sub") as Label
 	lbl.text = "BOSS INCOMING"
@@ -1291,18 +1312,19 @@ func _show_boss_warning(wave: int) -> void:
 	_sync_center_pivot.call_deferred(_boss_banner)
 	_boss_banner.scale = Vector2(1.12, 0.86)
 
-	var tw: Tween = create_tween()
-	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw.set_parallel(true)
-	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.18)
-	tw.tween_property(_boss_banner, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.chain().tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
-	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
-	tw.tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
-	tw.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
-	tw.tween_interval(0.25)
-	tw.tween_property(_boss_banner, "modulate:a", 0.0, 0.25)
-	tw.tween_callback(func() -> void: _boss_banner.visible = false)
+	_boss_banner_tween = create_tween()
+	_boss_banner_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_boss_banner_tween.set_parallel(true)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 1.0, 0.18)
+	_boss_banner_tween.tween_property(_boss_banner, "scale", Vector2.ONE, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_boss_banner_tween.set_parallel(false)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 0.48, 0.22)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 1.0, 0.22)
+	_boss_banner_tween.tween_interval(0.25)
+	_boss_banner_tween.tween_property(_boss_banner, "modulate:a", 0.0, 0.25)
+	_boss_banner_tween.tween_callback(func() -> void: _boss_banner.visible = false)
 
 
 func _show_overlay(overlay: Control) -> void:

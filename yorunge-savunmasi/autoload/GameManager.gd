@@ -37,6 +37,7 @@ var state: GameState = GameState.MENU
 var current_wave: int = 1
 var score: int = 0
 var run_crystals: int = 0
+var base_run_crystals: int = 0
 var enemies_killed: int = 0
 var revive_used: bool = false
 var crystals_doubled: bool = false
@@ -95,6 +96,7 @@ func start_new_run() -> void:
 	current_wave = 1
 	score = 0
 	run_crystals = 0
+	base_run_crystals = 0
 	enemies_killed = 0
 	revive_used = false
 	crystals_doubled = false
@@ -265,17 +267,24 @@ func trigger_revive() -> void:
 
 func finish_run() -> void:
 	runs_since_interstitial += 1
+	base_run_crystals = run_crystals
 	is_new_best_wave = SaveManager.record_run_result(current_wave, score)
 	if run_crystals > 0:
 		SaveManager.add_crystals(run_crystals)
 	set_state(GameState.GAME_OVER)
 
 
+func get_double_crystals_bonus() -> int:
+	if state == GameState.GAME_OVER:
+		return base_run_crystals
+	return run_crystals
+
+
 func double_run_crystals() -> void:
-	if crystals_doubled or run_crystals <= 0:
+	var bonus: int = get_double_crystals_bonus()
+	if crystals_doubled or bonus <= 0:
 		return
 	crystals_doubled = true
-	var bonus: int = run_crystals
 	run_crystals += bonus
 	SaveManager.add_crystals(bonus)
 	run_crystals_changed.emit(run_crystals)

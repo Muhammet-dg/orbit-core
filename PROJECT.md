@@ -30,12 +30,12 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 
 - **Oyun Motoru:** Godot Engine **4.7+** (`config_version = 5`, `PackedStringArray("4.7", "Forward Plus")`)
 - **Dizin Yapısı:**
-  - Çalışma alanı kökü: `c:\Users\Muhammet\Desktop\mobil\` (`PROJECT.md`, `TODAY.md`, `IDEAS.md`)
+  - Çalışma alanı kökü: `c:\Users\Muhammet\Desktop\mobil\` (`AGENTS.md`, `PROJECT.md`, `TODAY.md`, `IDEAS.md`)
   - Godot proje kökü (`res://`): `c:\Users\Muhammet\Desktop\mobil\yorunge-savunmasi\`
 - **Renderer ve Görsel Ayarlar:**
-  - Renderer: `Forward Plus` (Windows sürücüsü: `d3d12`), `viewport/hdr_2d = true`, `anti_aliasing/quality/msaa_2d = 2` (4x MSAA).
+  - Renderer: Masaüstünde `Forward Plus` (Windows sürücüsü: `d3d12`), Android/mobil derlemelerde `renderer/rendering_method.mobile = "mobile"` (Vulkan Mobile); `viewport/hdr_2d = true`, `anti_aliasing/quality/msaa_2d = 2` (4x MSAA).
   - Varsayılan temizleme rengi: `#070913` (`Color(0.027451, 0.0352941, 0.0745098, 1)`).
-  - Neon parlama: `Main.tscn` içindeki `WorldEnvironment` (`background_mode = BG_CANVAS`, `glow_enabled = true`, `glow_hdr_threshold = 0.85`) + tüm varlıklarda katmanlı prosedürel çizim (Mobile/Compatibility renderer'a geçilse bile parlama hissi korunur).
+  - Neon parlama: `Main.tscn` içindeki `WorldEnvironment` (`background_mode = BG_CANVAS`, `glow_enabled = true`, `glow_hdr_threshold = 0.85`) + tüm oyun içi varlıklarda katmanlı prosedürel çizim (Mobile/Compatibility renderer'a geçilse bile parlama hissi korunur).
 - **Çözünürlük, Stretch ve Girdi Ayarları (`project.godot`):**
   - Mantıksal çözünürlük: `1080x1920` (`window/handheld/orientation = 1` dikey).
   - Masaüstü test penceresi: `window_width_override = 540`, `window_height_override = 960` (mobil cihazlarda otomatik yok sayılır).
@@ -43,28 +43,34 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
   - Dokunmatik emülasyonu: `input_devices/pointing/emulate_touch_from_mouse = true`.
 - **Autoload Singleton'ları (Yüklenme Sırasıyla):**
   1. **`SaveManager`** (`res://autoload/SaveManager.gd`): `user://save_data.json` dosyasını okur/yazar; kalıcı kristalleri, rekor dalga/skoru, 4 kalıcı meta yükseltme seviyesini, ses ve `ads_removed` ayarlarını yönetir.
-  2. **`AudioManager`** (`res://autoload/AudioManager.gd`): Çalışma zamanında 14 farklı 16-bit PCM `AudioStreamWAV` ses efektini prosedürel olarak sentezler ve 18 kanallı `AudioStreamPlayer` havuzuyla çalar.
-  3. **`AdManager`** (`res://autoload/AdManager.gd`): AdMob SDK entegrasyonuna hazır reklam soyutlama katmanıdır; 1 saniyelik tam ekran Mock Ad (`CanvasLayer`, layer `100`) simülasyonu çalıştırıp callback döndürür.
+  2. **`AudioManager`** (`res://autoload/AudioManager.gd`): Çalışma zamanında 18 farklı 16-bit PCM `AudioStreamWAV` ses efektini prosedürel olarak sentezler ve 18 kanallı `AudioStreamPlayer` havuzuyla çalar.
+  3. **`AdManager`** (`res://autoload/AdManager.gd`): AdMob SDK entegrasyonuna hazır reklam soyutlama katmanıdır; `UIStyle`/`UIIcons` tabanlı buzlu-cam pixel-art çerçeveyle 1 saniyelik tam ekran Mock Ad (`CanvasLayer`, layer `100`) simülasyonu çalıştırıp callback döndürür.
   4. **`GameManager`** (`res://autoload/GameManager.gd`): Oyun durumlarını (`MENU`, `PLAYING`, `UPGRADE_SELECT`, `REVIVE_PROMPT`, `PAUSED`, `GAME_OVER`), aktif koşu istatistiklerini, yetenek çarpanlarını, duraklatma (`get_tree().paused`) mantığını ve global sinyalleri yönetir.
 
 ---
 
 ## 3. Klasör ve Sahne Haritası
 
-> **Not:** Projede sıfır harici varlık bağımlılığı uygulandığı için `assets/` klasörü **yoktur** (yalnızca varsayılan uygulama ikonu `res://icon.svg` mevcuttur). Tüm görseller ve sesler kod ile üretilir.
+> **Not:** Menü/HUD arayüzü 16-bit retro-neon pixel-art sprite kiti (`assets/ui/`), Ana Menü uzay arka planı (`assets/bg/arkaplan.jpg`) ve gömülü tipografi (`fonts/Orbitron.ttf`, `fonts/Exo2.ttf`) ile kurulur. Tüm oyun içi varlıklar (Core, düşmanlar, mermiler, kristaller, yıldızlar, parçacıklar) ve 18 ses efektinin tamamı hâlen kod ile prosedürel olarak üretilir.
 
 ### Kök Dosyalar
+- `AGENTS.md` — Çalışma alanı ajan kuralları (doğrulama sonrası otomatik Git commit/push akışı).
 - `PROJECT.md` — Projenin mimari, sistem ve geliştirme kuralları rehberi.
 - `TODAY.md` — Güncel çalışma oturumunda yapılacak odak görev listesi.
 - `IDEAS.md` — İleriki sürümler için bekletilen özellik ve tasarım fikirleri havuzu.
-- `yorunge-savunmasi/project.godot` — Godot 4.7 proje yapılandırması, ekran, girdi, render ve Autoload tanımları.
+- `yorunge-savunmasi/project.godot` — Godot 4.7 proje yapılandırması, ekran, girdi, render (`Forward Plus` + mobil `mobile` renderer) ve Autoload tanımları.
 - `yorunge-savunmasi/icon.svg` — Varsayılan Godot proje ikonu.
+
+### Arayüz Varlıkları ve Fontlar (`res://assets/`, `res://fonts/`)
+- `assets/ui/` — 38 adet şeffaf kayıpsız PNG pixel-art UI parçası (9-slice butonlar `btn_*`, modal çerçeveler `panel_popup_*`, üst barlar `panel_topbar*`, yükseltme kartları `card_*`, ikon yuvaları `slot_*`, ilerleme çubukları `bar_frame`/`bar_fill_*` ve piksel ikonlar `icon_*`).
+- `assets/bg/arkaplan.jpg` — Yalnızca Ana Menü'de gösterilen piksel-art uzay/nebula arka plan görseli (oyun içi görünümde gizlenir).
+- `fonts/Orbitron.ttf` & `fonts/Exo2.ttf` — Başlık, skor, sayaç, buton ve hasar metinleri için `Orbitron`; açıklamalar ve yardımcı metinler için `Exo 2`.
 
 ### Autoload Betikleri (`res://autoload/`)
 - `autoload/SaveManager.gd` — JSON tabanlı kalıcı kayıt, kristal cüzdanı ve meta yükseltme maliyet/seviye hesaplayıcısı.
-- `autoload/AudioManager.gd` — Prosedürel retro-neon `AudioStreamWAV` ses sentezleyici ve çok kanallı ses havuzu yöneticisi.
-- `autoload/AdManager.gd` — Ödüllü reklam, geçiş reklamı ve "Remove Ads" akışlarını yöneten Mock Ad soyutlama katmanı.
-- `autoload/GameManager.gd` — Oyun durum makinesi, koşu içi istatistik/yükseltme hesaplamaları ve global olay sinyalleri merkezi.
+- `autoload/AudioManager.gd` — Prosedürel retro-neon 18 efektli `AudioStreamWAV` ses sentezleyici ve 18 kanallı ses havuzu yöneticisi.
+- `autoload/AdManager.gd` — Ödüllü reklam, geçiş reklamı ve "Remove Ads" akışlarını yöneten pixel-art temalı Mock Ad soyutlama katmanı.
+- `autoload/GameManager.gd` — Oyun durum makinesi, koşu içi istatistik/yükseltme hesaplamaları, baz koşu kristali takibi (`base_run_crystals`) ve global olay sinyalleri merkezi.
 
 ### Sahneler (`res://scenes/`)
 - `scenes/Main.tscn` — Ana oyun sahnesi; `WorldEnvironment`, oyun dünyası (`World`), kamera, konteynerler, `Core`, `WaveManager`, `EffectsManager` ve `UI` katmanını barındırır.
@@ -73,22 +79,24 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `scenes/Projectile.tscn` — Oyuncunun ateşlediği lazer mermisini temsil eden `Area2D` sahnesi.
 - `scenes/Crystal.tscn` — Düşmanlardan düşen ve çekirdeğe mıknatıslanan kristal/ödül parçacığı sahnesi.
 - `scenes/SupplyComet.tscn` — Her 3 dalgada bir ekranı teğet geçen altın ödül kuyruklu yıldızı (`Area2D`) sahnesi.
-- `scenes/FloatingText.tscn` — Vuruş ve kritik hasar sayılarını ekranda yüzdüren `Node2D` + `Label` sahnesi.
+- `scenes/FloatingText.tscn` — Vuruş ve kritik hasar sayılarını `Orbitron` fontuyla ekranda yüzdüren `Node2D` + `Label` sahnesi.
 
 ### Oyun ve UI Betikleri (`res://scripts/`)
-- `scripts/Main.gd` — Tek parmak/mouse nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm prosedürel UI ekranlarını (Menü, Mağaza, HUD, Kartlar, Pause, Revive, Game Over, Vinyet shader) yönetir.
+- `scripts/Main.gd` — Tek parmak/mouse nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm UI ekranlarını (Menü, Mağaza, HUD, Dalga/Boss afişleri, Kartlar, Pause, Revive, Game Over, Vinyet shader) yönetir.
+- `scripts/UIStyle.gd` — Pixel-art 9-slice panel/buton/bar bileşenlerini (`GlassPanel`, `GlowButton`, `NeonBar`, `LevelPips`, `AccentDivider`), `Orbitron`/`Exo 2` font yükleyicisini ve buzlu-cam modal bulanıklık shader'ını sağlar.
+- `scripts/UIIcons.gd` — `assets/ui/icon_*.png` piksel ikonları ile tamamlayıcı satır içi SVG ikonlarını önbellekleyip sunan hibrit ikon kataloğudur.
 - `scripts/Core.gd` — Merkez çekirdeği, can halkasını, `lerp_angle` ile dönen tareti, otomatik çoklu atışı, Orbital Drone uydularını ve Frost Nova buz dalgasını çalıştırır ve çizer.
-- `scripts/Enemy.gd` — 5 ana düşman tipinin (+ bölünen alt parçanın) hareket, çokgen çizim, hit-flash, knockback, yavaşlama ve Boss zırh/minyon davranışlarını uygular.
+- `scripts/Enemy.gd` — 5 ana düşman tipinin (+ bölünen alt parçanın) hareket, çokgen çizim, koyu kontrast desteği, hit-flash, knockback, yavaşlama ve Boss zırh/minyon davranışlarını uygular.
 - `scripts/Projectile.gd` — Lazer mermisinin hareketini, ışıklı izini, kritik vuruş etkisini, delme (`pierce`) ve en yakın hedefe sekme (`ricochet`) mantığını yönetir.
-- `scripts/Crystal.gd` — Kristallerin saçılma fiziğini, mıknatıs menziline girince çekirdeğe hızlanarak uçmasını ve toplanma sinyalini yönetir.
+- `scripts/Crystal.gd` — Kristallerin saçılma fiziğini, kontrast halkasını, mıknatıs menziline girince çekirdeğe hızlanarak uçmasını ve toplanma sinyalini yönetir.
 - `scripts/SupplyComet.gd` — Altın kuyruklu yıldızın teğet geçiş yörüngesini, yıldız tozu izini ve yıkıldığında Bonus Cache tetiklemesini yönetir.
-- `scripts/FloatingText.gd` — Hasar ve kritik vuruş metinlerinin büyüme (`Tween`), yükselme ve solma animasyonunu çalıştırır.
+- `scripts/FloatingText.gd` — `Orbitron` fontlu hasar ve kritik vuruş metinlerinin büyüme (`Tween`), yükselme ve solma animasyonunu çalıştırır.
 - `scripts/WaveManager.gd` — Dalga başına düşman kuyruğunu, zorluk ölçeklemesini, ekran dışı doğuş noktalarını, 5. dalga Boss uyarılarını ve dalga bitişini yönetir.
-- `scripts/UpgradeDatabase.gd` — 10 koşu içi roguelite yükseltme kartının veri tablosunu, nadirlik renklerini ve ağırlıklı rastgele kart çekme (`roll_cards`) algoritmasını içerir.
+- `scripts/UpgradeDatabase.gd` — 10 koşu içi roguelite yükseltme kartı + 3 Sinerji Evrim kartının veri tablosunu, nadirlik renklerini ve ağırlıklı rastgele kart çekme (`roll_cards`) algoritmasını içerir.
 - `scripts/UpgradeIcon.gd` — Her yükseltme kartı ve alt HUD rozeti için yeteneğe özel prosedürel vektörel neon ikon çizen `Control` sınıfıdır.
 - `scripts/EffectsManager.gd` — Prosedürel elmas dokulu `CPUParticles2D` patlamalarını, şok halkalarını, kamera sarsıntısını ve gerçek zamanlı (`Time.get_ticks_usec`) güvenli mikro hitstop'u yönetir.
 - `scripts/ShockwaveRing.gd` — Patlama, Frost Nova, dalga geçişi ve Revive anlarında genişleyip sönen neon şok halkalarını çizer.
-- `scripts/SpaceBackground.gd` — Koyu uzay zeminini, nebula parıltılarını, taktiksel radar halkalarını ve kayan/parıldayan 105 yıldızı prosedürel olarak çizer.
+- `scripts/SpaceBackground.gd` — Ana Menü'de `arkaplan.jpg` üzerinde yumuşak kayan yıldızları, oyun içinde ise düz `#070913` uzay zemininde yüksek okunabilirlikli düşük kontrastlı kayan piksel yıldızları çizer.
 
 ---
 
@@ -145,8 +153,9 @@ Uyumlu iki kart 2. seviyeye ulaştığında prizmatik çerçeveli tek seferlik e
    - Tüm değişkenlerde (`var x: float = 0.0`), dizilerde (`Array[Dictionary]`), fonksiyon parametrelerinde ve dönüş tiplerinde (`-> void`, `-> bool`, vb.) açık tip tanımları zorunludur.
    - `Variant` dönüşlü sözlük/JSON okumalarında tip dönüşümü (`int(...)`, `float(...)`, `as Dictionary`) açıkça yapılmalıdır.
    - Godot 3 kalıntıları (`yield`, `instance()`, `rand_range`, eski `connect` sözdizimi) kesinlikle kullanılmaz.
-2. **Sıfır Harici Medya & Prosedürel Tasarım:**
-   - Özel bir karar alınmadıkça harici `.png`, `.wav`, `.ogg` dosyalarına bağımlılık eklenmez; görseller `_draw()` / `StyleBoxFlat` / hafif shader ile, sesler `AudioManager` içinde PCM senteziyle üretilir.
+2. **Hibrit Görsel Mimari (Pixel-Art UI + Prosedürel Oyun Dünyası & Ses):**
+   - Arayüz ekranları `assets/ui/` içindeki 9-slice pixel-art parçalar (`TEXTURE_FILTER_NEAREST`), `UIIcons` kataloğu ve `Orbitron`/`Exo 2` fontlarıyla kurulur.
+   - Oyun içi tüm varlıklar (`Core`, düşmanlar, mermiler, kristaller, efektler) `_draw()` / hafif shader ile, 18 ses efektinin tamamı `AudioManager` içinde PCM senteziyle üretilir; harici `.wav`/`.ogg` dosyası eklenmez.
    - `_draw()` içinde çizilen tüm çokgenler (`draw_colored_polygon`) her boyutta kendi kendini kesmeyen (non-self-intersecting / dışbükey) geometride olmalıdır (Godot 4 üçgenleme hatalarını önlemek için).
 3. **Global, Kısa İngilizce UI ve Renk Dili:**
    - Oyun içi tüm arayüz metinleri global mobil pazar standardına uygun, kısa ve **İngilizce** olmalıdır (`PLAY`, `WAVE 4`, `CHOOSE UPGRADE`, `REROLL (AD)`, `REVIVE (AD)`).

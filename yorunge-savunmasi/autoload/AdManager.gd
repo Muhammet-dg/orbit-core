@@ -62,17 +62,20 @@ func _run_mock_ad(ad_title: String, placement_text: String, duration: float, cal
 	_placement_label.text = "MOCK SDK  •  %s" % placement_text
 	_status_label.text = "Simulating AdMob response..."
 	_progress_bar.value = 0.0
+	if _progress_bar is UIStyle.NeonBar:
+		(_progress_bar as UIStyle.NeonBar).snap_trail_to_value()
 	_layer.visible = true
 
-	_card.pivot_offset = _card.size * 0.5
-	_card.scale = Vector2(0.86, 0.86)
+	_sync_card_pivot()
+	_sync_card_pivot.call_deferred()
+	_card.scale = Vector2(0.88, 0.88)
 	_root_panel.modulate.a = 0.0
 
 	var open_tween: Tween = create_tween()
 	open_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	open_tween.set_parallel(true)
-	open_tween.tween_property(_root_panel, "modulate:a", 1.0, 0.15)
-	open_tween.tween_property(_card, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	open_tween.tween_property(_root_panel, "modulate:a", 1.0, 0.16).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	open_tween.tween_property(_card, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	var bar_tween: Tween = create_tween()
 	bar_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
@@ -94,7 +97,18 @@ func _run_mock_ad(ad_title: String, placement_text: String, duration: float, cal
 	ad_finished.emit(ad_title, true)
 
 
+func _sync_card_pivot() -> void:
+	if _card == null or not is_instance_valid(_card):
+		return
+	var target_size: Vector2 = _card.size
+	if target_size.x <= 1.0 or target_size.y <= 1.0:
+		target_size = _card.get_combined_minimum_size()
+	_card.pivot_offset = target_size * 0.5
+
+
 func _build_mock_ad_overlay() -> void:
+	UIStyle.init_fonts()
+
 	_layer = CanvasLayer.new()
 	_layer.layer = 100
 	_layer.visible = false
@@ -102,7 +116,8 @@ func _build_mock_ad_overlay() -> void:
 	add_child(_layer)
 
 	_root_panel = ColorRect.new()
-	_root_panel.color = Color(0.02, 0.03, 0.07, 0.92)
+	_root_panel.color = Color(0.02, 0.03, 0.08, 0.88)
+	_root_panel.material = UIStyle.make_modal_blur_material()
 	_root_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	_layer.add_child(_root_panel)
@@ -111,65 +126,62 @@ func _build_mock_ad_overlay() -> void:
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root_panel.add_child(center)
 
-	_card = PanelContainer.new()
-	_card.custom_minimum_size = Vector2(720.0, 400.0)
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.06, 0.08, 0.16, 0.98)
-	style.border_color = Color(1.0, 0.82, 0.4, 0.95)
-	style.set_border_width_all(3)
-	style.set_corner_radius_all(26)
-	style.content_margin_left = 40
-	style.content_margin_right = 40
-	style.content_margin_top = 36
-	style.content_margin_bottom = 36
-	_card.add_theme_stylebox_override("panel", style)
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.custom_minimum_size = Vector2(740.0, 420.0)
+	panel.configure_pixel("panel_popup_gold", 48, 46, Color(1.0, 0.82, 0.40, 0.34), 28)
+	panel.resized.connect(_sync_card_pivot)
+	_card = panel
 	center.add_child(_card)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
 	vbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_theme_constant_override("separation", 22)
+	vbox.add_theme_constant_override("separation", 20)
 	_card.add_child(vbox)
+
+	var badge_row: HBoxContainer = HBoxContainer.new()
+	badge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	badge_row.add_theme_constant_override("separation", 10)
+	vbox.add_child(badge_row)
+
+	badge_row.add_child(UIIcons.make_icon_rect("crystal", 28, Color.WHITE))
 
 	var badge: Label = Label.new()
 	badge.text = "TEST AD PREVIEW"
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	badge.add_theme_font_size_override("font_size", 24)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.82, 0.4, 1.0))
-	vbox.add_child(badge)
+	UIStyle.apply_label_font(badge, 22, Color("#FFD166"), true)
+	badge_row.add_child(badge)
 
 	_title_label = Label.new()
 	_title_label.text = "REWARDED AD"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 46)
-	_title_label.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0, 1.0))
+	UIStyle.apply_display_font(_title_label, 44, UIStyle.COL_TEXT_BRIGHT, true)
+	_title_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.82, 0.35, 0.36))
+	_title_label.add_theme_constant_override("shadow_offset_x", 0)
+	_title_label.add_theme_constant_override("shadow_offset_y", 0)
+	_title_label.add_theme_constant_override("shadow_outline_size", 18)
 	vbox.add_child(_title_label)
+
+	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	rule.setup(Color("#FFD166"), true)
+	vbox.add_child(rule)
 
 	_placement_label = Label.new()
 	_placement_label.text = "MOCK SDK"
 	_placement_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_placement_label.add_theme_font_size_override("font_size", 24)
-	_placement_label.add_theme_color_override("font_color", Color(0.0, 0.94, 1.0, 0.9))
+	UIStyle.apply_label_font(_placement_label, 23, Color("#00F0FF"), true)
 	vbox.add_child(_placement_label)
 
-	_progress_bar = ProgressBar.new()
-	_progress_bar.custom_minimum_size = Vector2(560.0, 26.0)
-	_progress_bar.min_value = 0.0
-	_progress_bar.max_value = 100.0
-	_progress_bar.show_percentage = false
-
-	var bar_bg: StyleBoxFlat = StyleBoxFlat.new()
-	bar_bg.bg_color = Color(0.11, 0.14, 0.25, 1.0)
-	bar_bg.set_corner_radius_all(13)
-	var bar_fill: StyleBoxFlat = StyleBoxFlat.new()
-	bar_fill.bg_color = Color(0.0, 0.94, 1.0, 1.0)
-	bar_fill.set_corner_radius_all(13)
-	_progress_bar.add_theme_stylebox_override("background", bar_bg)
-	_progress_bar.add_theme_stylebox_override("fill", bar_fill)
+	var bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	bar.setup_bar(Color("#00A8E8"), Color("#00F0FF"), 26.0, false, false, "bar_fill_cyan")
+	bar.custom_minimum_size = Vector2(580.0, 26.0)
+	bar.min_value = 0.0
+	bar.max_value = 100.0
+	bar.value = 0.0
+	_progress_bar = bar
 	vbox.add_child(_progress_bar)
 
 	_status_label = Label.new()
 	_status_label.text = "Simulating AdMob..."
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.add_theme_font_size_override("font_size", 24)
-	_status_label.add_theme_color_override("font_color", Color(0.75, 0.82, 0.92, 0.9))
+	UIStyle.apply_body_font(_status_label, 24, UIStyle.COL_TEXT_SUB, true)
 	vbox.add_child(_status_label)

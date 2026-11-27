@@ -332,6 +332,7 @@ class GlowButton:
 
 	var _patch: NinePatchRect
 	var _glow_bg: Panel
+	var _glow_sb: StyleBoxFlat
 	var _content_center: CenterContainer
 	var _content_hbox: HBoxContainer
 	var _inner_icon: TextureRect
@@ -532,13 +533,15 @@ class GlowButton:
 			_glow_bg.visible = false
 			return
 		_glow_bg.visible = true
-		var sb: StyleBoxFlat = StyleBoxFlat.new()
-		sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb.set_corner_radius_all(16)
-		sb.shadow_color = Color(col.r, col.g, col.b, alpha)
-		sb.shadow_size = sz
-		sb.shadow_offset = Vector2.ZERO
-		_glow_bg.add_theme_stylebox_override("panel", sb)
+		if _glow_sb == null:
+			_glow_sb = StyleBoxFlat.new()
+			_glow_sb.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+			_glow_sb.set_corner_radius_all(16)
+			_glow_sb.shadow_offset = Vector2.ZERO
+			_glow_bg.add_theme_stylebox_override("panel", _glow_sb)
+		_glow_sb.shadow_color = Color(col.r, col.g, col.b, alpha)
+		_glow_sb.shadow_size = sz
+		_glow_bg.queue_redraw()
 
 	func _apply_visual_state() -> void:
 		if _patch == null:
