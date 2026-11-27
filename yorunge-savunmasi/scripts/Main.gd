@@ -70,6 +70,7 @@ var _hud_streak_badge: PanelContainer
 var _hud_streak_label: Label
 var _hud_streak_tween: Tween
 var _hud_streak_ft: Node2D
+var _ship_tier_ft: Node2D
 var _hud_crystals_label: Label
 var _hud_hp_bar: ProgressBar
 var _hud_hp_label: Label
@@ -123,6 +124,8 @@ var _skins_overlay: Control
 var _skins_grid: GridContainer
 var _skins_featured_box: VBoxContainer
 var _skins_wallet_label: Label
+var _skins_tier_buttons: Array[UIStyle.GlowButton] = []
+var _skins_preview_tier: int = 1
 
 var _death_sequence_running: bool = false
 var _run_session_id: int = 0
@@ -186,6 +189,7 @@ func _connect_signals() -> void:
 	GameManager.overdrive_activated.connect(_on_overdrive_activated)
 	GameManager.overdrive_ended.connect(_on_overdrive_ended)
 	GameManager.streak_changed.connect(_on_streak_changed)
+	GameManager.ship_tier_changed.connect(_on_ship_tier_changed)
 
 	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
 	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
@@ -775,6 +779,21 @@ func _on_missions_updated() -> void:
 func _on_skin_changed(_skin_id: String) -> void:
 	if _skins_overlay != null and _skins_overlay.visible:
 		_rebuild_skins_content()
+
+
+func _on_ship_tier_changed(new_tier: int) -> void:
+	if new_tier <= 1 or GameManager.state == GameManager.GameState.MENU:
+		return
+	var skin: Dictionary = CoreSkinDatabase.get_skin(SaveManager.equipped_skin)
+	var accent: Color = skin["accent"] as Color
+	_effects.spawn_shockwave(Vector2.ZERO, 88.0, 260.0, accent, 0.44, 7.0, 0.10)
+	if _text_container != null:
+		if _ship_tier_ft != null and is_instance_valid(_ship_tier_ft):
+			_ship_tier_ft.queue_free()
+		var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+		_ship_tier_ft = ft
+		_text_container.add_child(ft)
+		ft.call("setup", "SHIP LV.%d!" % new_tier, Vector2(0.0, -172.0), accent, true)
 
 
 func _refresh_missions_badge() -> void:
@@ -2564,7 +2583,7 @@ func _build_skins_overlay() -> void:
 	hdr_row.add_child(UIIcons.make_icon_rect("core", 36, COL_CYAN))
 
 	var title: Label = Label.new()
-	title.text = "CORE SKINS"
+	title.text = "SHIP SKINS"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	UIStyle.apply_display_font(title, 36, COL_CYAN, true)
 	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.90, 1.0, 0.36))
@@ -2590,10 +2609,32 @@ func _build_skins_overlay() -> void:
 	wallet_h.add_child(_skins_wallet_label)
 
 	var sub: Label = Label.new()
-	sub.text = "NEON COSMETIC THEMES  •  CORE, TURRET & LASERS"
+	sub.text = "5 SHIP MODELS  •  5 EVOLUTION STAGES EACH"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UIStyle.apply_body_font(sub, 19, UIStyle.COL_TEXT_SUB, true)
 	vb.add_child(sub)
+
+	# Interactive 5-Stage Evolution Preview Bar (LV 1 .. LV 5)
+	var tier_row: HBoxContainer = HBoxContainer.new()
+	tier_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tier_row.add_theme_constant_override("separation", 10)
+	vb.add_child(tier_row)
+
+	_skins_tier_buttons.clear()
+	for lv_idx: int in range(1, CoreSkinDatabase.MAX_SHIP_TIER + 1):
+		var t_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		t_btn.text = "LV %d" % lv_idx
+		t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t_btn.custom_minimum_size = Vector2(0.0, 50.0)
+		t_btn.setup_style(COL_CYAN, false, 18, 12, 10, 6, 12.0, 0.28, "", 0, "panel_topbar")
+		_attach_button_juice(t_btn)
+		t_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			_skins_preview_tier = lv_idx
+			_rebuild_skins_content()
+		)
+		_skins_tier_buttons.append(t_btn)
+		tier_row.add_child(t_btn)
 
 	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
 	rule.setup(COL_CYAN, true)
@@ -2623,6 +2664,7 @@ func _build_skins_overlay() -> void:
 
 func _open_skins_overlay() -> void:
 	AudioManager.play_ui_click()
+	_skins_preview_tier = SaveManager.get_meta_ship_tier()
 	_rebuild_skins_content()
 	_show_overlay(_skins_overlay)
 
@@ -2636,6 +2678,15 @@ func _rebuild_skins_content() -> void:
 		child.queue_free()
 
 	_skins_wallet_label.text = "%d" % SaveManager.crystals
+
+	for idx_t: int in range(_skins_tier_buttons.size()):
+		var lv_num: int = idx_t + 1
+		var tb: UIStyle.GlowButton = _skins_tier_buttons[idx_t]
+		var is_sel: bool = lv_num == _skins_preview_tier
+		if is_sel:
+			tb.setup_style(COL_CYAN, true, 18, 12, 10, 6, 14.0, 0.42, "", 0, "btn_cyan")
+		else:
+			tb.setup_style(COL_CYAN, false, 18, 12, 10, 6, 8.0, 0.16, "", 0, "panel_topbar")
 
 	for idx: int in range(CoreSkinDatabase.SKIN_ORDER.size()):
 		var sid: String = CoreSkinDatabase.SKIN_ORDER[idx]
@@ -2664,16 +2715,16 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var frame_key: String = card_key if (unlocked or affordable) else "card_dim"
 	var glow_alpha: float = 0.34 if equipped else (0.20 if (unlocked or affordable) else 0.0)
-	tile.configure_pixel(frame_key, 22, 18, Color(accent.r, accent.g, accent.b, glow_alpha), 20 if equipped else (14 if glow_alpha > 0.0 else 0))
+	tile.configure_pixel(frame_key, 20, 16, Color(accent.r, accent.g, accent.b, glow_alpha), 20 if equipped else (14 if glow_alpha > 0.0 else 0))
 
 	var preview_slot: PanelContainer = PanelContainer.new()
-	preview_slot.custom_minimum_size = Vector2(96.0, 96.0)
+	preview_slot.custom_minimum_size = Vector2(110.0, 110.0)
 	preview_slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	preview_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key if (unlocked or affordable) else "slot_dim", 6, 6))
+	preview_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(slot_key if (unlocked or affordable) else "slot_dim", 5, 5))
 
 	var preview: CoreSkinDatabase.SkinPreview = CoreSkinDatabase.SkinPreview.new()
-	preview.custom_minimum_size = Vector2(82.0, 82.0)
-	preview.setup(skin_id)
+	preview.custom_minimum_size = Vector2(98.0, 98.0)
+	preview.setup(skin_id, _skins_preview_tier)
 	preview_slot.add_child(preview)
 
 	var name_lbl: Label = Label.new()

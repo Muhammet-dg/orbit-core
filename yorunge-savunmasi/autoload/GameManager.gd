@@ -26,6 +26,7 @@ signal overdrive_activated()
 signal overdrive_ended()
 signal bonus_cache_changed(count: int)
 signal streak_changed(streak_count: int, multiplier: float, tiered_up: bool, was_reset: bool)
+signal ship_tier_changed(new_tier: int)
 
 const BASE_DAMAGE: float = 16.0
 const BASE_FIRE_RATE: float = 3.2
@@ -85,6 +86,9 @@ var no_hit_kill_streak: int = 0
 var best_run_streak: int = 0
 var score_multiplier: float = 1.0
 
+# Visual Spacecraft Evolution Tier (1..5, purely cosmetic)
+var ship_tier: int = 1
+
 
 func _process(delta: float) -> void:
 	if state != GameState.PLAYING:
@@ -129,6 +133,7 @@ func start_new_run() -> void:
 	no_hit_kill_streak = 0
 	best_run_streak = 0
 	score_multiplier = 1.0
+	ship_tier = 1
 
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.record_mission_progress("wave", current_wave, true)
@@ -155,7 +160,31 @@ func start_new_run() -> void:
 	overdrive_changed.emit(0.0, false, 0.0)
 	bonus_cache_changed.emit(0)
 	streak_changed.emit(0, 1.0, false, false)
+	ship_tier_changed.emit(ship_tier)
 	stats_updated.emit()
+
+
+func get_in_run_ship_tier() -> int:
+	if has_prism_lance or has_cryo_satellites or has_storm_chain:
+		return CoreSkinDatabase.MAX_SHIP_TIER
+	var total_picks: int = 0
+	for count_var: Variant in acquired_upgrades.values():
+		total_picks += int(count_var)
+	if total_picks >= 9:
+		return 5
+	if total_picks >= 6:
+		return 4
+	if total_picks >= 3:
+		return 3
+	if total_picks >= 1:
+		return 2
+	return 1
+
+
+func get_active_ship_tier() -> int:
+	if state == GameState.MENU:
+		return SaveManager.get_meta_ship_tier()
+	return ship_tier
 
 
 func set_state(new_state: GameState) -> void:
@@ -402,6 +431,11 @@ func apply_upgrade(upgrade_id: String) -> void:
 		AudioManager.play_evolution()
 	else:
 		AudioManager.play_card_select()
+
+	var next_tier: int = get_in_run_ship_tier()
+	if next_tier != ship_tier:
+		ship_tier = next_tier
+		ship_tier_changed.emit(ship_tier)
 
 	hp_changed.emit(current_hp, max_hp)
 	stats_updated.emit()

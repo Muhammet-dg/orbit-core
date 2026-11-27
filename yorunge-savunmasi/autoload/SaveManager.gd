@@ -251,6 +251,21 @@ func get_meta_crystal_multiplier() -> float:
 	return 1.0 + float(lv) * float((META_CONFIG["crystal_gain"] as Dictionary)["bonus_per_level"])
 
 
+func get_meta_ship_tier() -> int:
+	var total_lv: int = 0
+	for key_var: Variant in META_CONFIG.keys():
+		total_lv += get_meta_level(str(key_var))
+	if total_lv >= 28:
+		return 5
+	if total_lv >= 18:
+		return 4
+	if total_lv >= 10:
+		return 3
+	if total_lv >= 4:
+		return 2
+	return 1
+
+
 func set_sound_enabled(enabled: bool) -> void:
 	if sound_enabled == enabled:
 		return

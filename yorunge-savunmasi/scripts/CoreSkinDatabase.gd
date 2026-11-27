@@ -5,6 +5,11 @@ extends RefCounted
 # Purely visual: zero gameplay stat modifications.
 
 const DEFAULT_SKIN_ID: String = "neon_cyan"
+const SHIP_ASSET_DIR: String = "res://assets/ships/"
+const MAX_SHIP_TIER: int = 5
+const SHIP_WORLD_HEIGHTS: Array[float] = [66.0, 74.0, 82.0, 92.0, 102.0]
+
+static var _ship_tex_cache: Dictionary = {}
 
 const SKIN_ORDER: Array[String] = [
 	"neon_cyan",
@@ -122,20 +127,41 @@ static func get_skin_cost(skin_id: String) -> int:
 	return int(get_skin(skin_id).get("cost", 0))
 
 
-# Miniature procedural Core + Orbit + Turret preview rendered inside the Core Skins modal
+static func get_ship_world_height(tier: int) -> float:
+	var idx: int = clampi(tier - 1, 0, SHIP_WORLD_HEIGHTS.size() - 1)
+	return SHIP_WORLD_HEIGHTS[idx]
+
+
+static func get_ship_texture(skin_id: String, tier: int) -> Texture2D:
+	var safe_id: String = skin_id if SKINS.has(skin_id) else DEFAULT_SKIN_ID
+	var safe_tier: int = clampi(tier, 1, MAX_SHIP_TIER)
+	var key: String = "%s_lv%d" % [safe_id, safe_tier]
+	if _ship_tex_cache.has(key):
+		return _ship_tex_cache[key] as Texture2D
+	var path: String = "%s%s.png" % [SHIP_ASSET_DIR, key]
+	var tex: Texture2D = load(path) as Texture2D
+	if tex != null:
+		_ship_tex_cache[key] = tex
+	return tex
+
+
+# Animated pixel-art spacecraft + neon orbital halo preview rendered inside the Core Skins modal
 class SkinPreview:
 	extends Control
 
 	var skin_id: String = CoreSkinDatabase.DEFAULT_SKIN_ID
+	var preview_tier: int = 1
 	var _time: float = 0.0
 
 	func _init() -> void:
 		custom_minimum_size = Vector2(96.0, 96.0)
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		process_mode = Node.PROCESS_MODE_ALWAYS
 
-	func setup(id: String) -> void:
+	func setup(id: String, tier: int = 1) -> void:
 		skin_id = id
+		preview_tier = clampi(tier, 1, CoreSkinDatabase.MAX_SHIP_TIER)
 		queue_redraw()
 
 	func _process(delta: float) -> void:
@@ -149,45 +175,26 @@ class SkinPreview:
 		var accent: Color = skin["accent"] as Color
 		var c: Vector2 = size * 0.5
 		var s: float = minf(size.x, size.y) * 0.5
-		var core_r: float = s * 0.42
-		var orbit_r: float = s * 0.78
 
-		# Subtle orbital ring
-		draw_arc(c, orbit_r, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.22), 5.0, true)
-		draw_arc(c, orbit_r, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.75), 1.8, true)
+		# Soft neon orbital backing halo
+		draw_circle(c, s * 0.82, Color(accent.r, accent.g, accent.b, 0.14))
+		draw_arc(c, s * 0.84, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.34), 2.0, true)
+		var arc_a: float = _time * 1.15
+		draw_arc(c, s * 0.84, arc_a, arc_a + 0.85, 14, Color(accent.r, accent.g, accent.b, 0.82), 2.6, true)
+		draw_arc(c, s * 0.84, arc_a + PI, arc_a + PI + 0.85, 14, Color(accent.r, accent.g, accent.b, 0.82), 2.6, true)
 
-		# Core halo & dark body
-		draw_circle(c, core_r * 1.48, Color(accent.r, accent.g, accent.b, 0.16))
-		draw_circle(c, core_r, Color(0.05, 0.07, 0.15, 0.98))
+		var tex: Texture2D = CoreSkinDatabase.get_ship_texture(skin_id, preview_tier)
+		if tex != null:
+			var tex_sz: Vector2 = tex.get_size()
+			if tex_sz.x > 0.0 and tex_sz.y > 0.0:
+				var max_dim: float = minf(size.x, size.y) * 0.84
+				var scale_f: float = max_dim / maxf(tex_sz.x, tex_sz.y)
+				var draw_sz: Vector2 = tex_sz * scale_f
+				var bob_y: float = sin(_time * 3.2) * 2.4
+				var draw_pos: Vector2 = Vector2(c.x - draw_sz.x * 0.5, c.y - draw_sz.y * 0.5 + bob_y)
+				draw_texture_rect(tex, Rect2(draw_pos, draw_sz), false)
+				return
 
-		# Rotating hexagon lattice
-		var hex_pts: PackedVector2Array = PackedVector2Array()
-		var hex_r: float = core_r * 0.76
-		for i: int in range(6):
-			var a: float = _time * 0.8 + float(i) * (TAU / 6.0)
-			hex_pts.append(c + Vector2(cos(a), sin(a)) * hex_r)
-		hex_pts.append(hex_pts[0])
-		draw_polyline(hex_pts, Color(accent.r, accent.g, accent.b, 0.65), 1.8, true)
-
-		# Inner glowing crystal & HP rim
-		draw_circle(c, core_r * 0.46, accent)
-		draw_circle(c, core_r * 0.22, Color(1.0, 1.0, 1.0, 0.94))
-		draw_arc(c, core_r + 2.5, 0.0, TAU, 32, accent, 2.6, true)
-
-		# Miniature orbiting turret craft
-		var t_ang: float = _time * 1.35 - PI * 0.45
-		var t_pos: Vector2 = c + Vector2(cos(t_ang), sin(t_ang)) * orbit_r
-		var local_pts: PackedVector2Array = PackedVector2Array([
-			Vector2(10.0, 0.0),
-			Vector2(-6.0, -7.0),
-			Vector2(-3.0, 0.0),
-			Vector2(-6.0, 7.0),
-		])
-		var world_pts: PackedVector2Array = PackedVector2Array()
-		for p: Vector2 in local_pts:
-			world_pts.append(t_pos + p.rotated(t_ang))
-		draw_colored_polygon(world_pts, Color(0.06, 0.10, 0.20, 0.96))
-		var closed: PackedVector2Array = world_pts.duplicate()
-		closed.append(world_pts[0])
-		draw_polyline(closed, accent, 2.0, true)
-		draw_circle(t_pos + Vector2(1.0, 0.0).rotated(t_ang), 2.5, accent)
+		# Procedural fallback if texture missing
+		draw_circle(c, s * 0.36, accent)
+		draw_circle(c, s * 0.16, Color(1.0, 1.0, 1.0, 0.94))

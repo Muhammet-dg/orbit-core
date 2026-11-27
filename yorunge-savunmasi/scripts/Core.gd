@@ -28,17 +28,99 @@ var _drone_angle: float = 0.0
 var _drone_hit_cooldowns: Dictionary = {}
 var _frost_timer: float = 2.0
 var _frost_interval: float = 5.2
+var _ship_sprite: Sprite2D
+var _visual_ship_tier: int = 1
+var _visual_skin_id: String = ""
+var _tier_pop_scale: float = 1.0
 
 
 func _ready() -> void:
+	_ship_sprite = Sprite2D.new()
+	_ship_sprite.name = "ShipSprite"
+	_ship_sprite.centered = true
+	_ship_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	add_child(_ship_sprite)
+
 	GameManager.core_damaged_fx.connect(_on_core_damaged)
 	GameManager.stats_updated.connect(_on_stats_updated)
+	GameManager.state_changed.connect(_on_game_state_changed)
+	GameManager.ship_tier_changed.connect(_on_ship_tier_changed)
 	SaveManager.skin_changed.connect(_on_skin_changed)
+	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
 	_on_stats_updated()
+	_refresh_ship_sprite(false)
 
 
 func _on_skin_changed(_skin_id: String) -> void:
+	_refresh_ship_sprite(true)
 	queue_redraw()
+
+
+func _on_meta_upgraded(_upgrade_id: String, _new_level: int) -> void:
+	if GameManager.state == GameManager.GameState.MENU:
+		var prev_tier: int = _visual_ship_tier
+		_refresh_ship_sprite(false)
+		if _visual_ship_tier > prev_tier:
+			_tier_pop_scale = 1.38
+		queue_redraw()
+
+
+func _on_game_state_changed(_new_state: GameManager.GameState) -> void:
+	_refresh_ship_sprite(false)
+	queue_redraw()
+
+
+func _on_ship_tier_changed(_new_tier: int) -> void:
+	_refresh_ship_sprite(true)
+	queue_redraw()
+
+
+func _get_ship_orbit_radius() -> float:
+	return ORBIT_RADIUS + float(_visual_ship_tier - 1) * 3.0
+
+
+func _get_ship_nose_offset() -> float:
+	return CoreSkinDatabase.get_ship_world_height(_visual_ship_tier) * 0.46
+
+
+func _refresh_ship_sprite(pop_anim: bool) -> void:
+	var target_tier: int = GameManager.get_active_ship_tier()
+	var target_skin: String = SaveManager.equipped_skin
+	var changed: bool = (target_tier != _visual_ship_tier) or (target_skin != _visual_skin_id) or (_ship_sprite != null and _ship_sprite.texture == null)
+	_visual_ship_tier = target_tier
+	_visual_skin_id = target_skin
+	if _ship_sprite == null:
+		return
+	if changed:
+		var tex: Texture2D = CoreSkinDatabase.get_ship_texture(target_skin, target_tier)
+		_ship_sprite.texture = tex
+		if pop_anim:
+			_tier_pop_scale = 1.34
+	_update_ship_sprite_transform()
+
+
+func _update_ship_sprite_transform() -> void:
+	if _ship_sprite == null or _ship_sprite.texture == null:
+		return
+	var forward: Vector2 = Vector2.RIGHT.rotated(turret_angle)
+	var orbit_r: float = _get_ship_orbit_radius()
+	_ship_sprite.position = forward * (orbit_r - _recoil)
+	_ship_sprite.rotation = turret_angle + PI * 0.5
+
+	var tex_sz: Vector2 = _ship_sprite.texture.get_size()
+	var target_h: float = CoreSkinDatabase.get_ship_world_height(_visual_ship_tier)
+	var base_scale: float = target_h / maxf(tex_sz.y, 1.0)
+	var final_scale: float = base_scale * _tier_pop_scale
+	_ship_sprite.scale = Vector2(final_scale, final_scale)
+
+	if GameManager.overdrive_active:
+		var od_pulse: float = 1.18 + sin(_time * 36.0) * 0.12
+		_ship_sprite.modulate = Color(od_pulse, od_pulse, od_pulse, 1.0)
+	elif _muzzle_flash > 0.15:
+		var flash_boost: float = 1.0 + _muzzle_flash * 0.14
+		_ship_sprite.modulate = Color(flash_boost, flash_boost, flash_boost, 1.0)
+	else:
+		_ship_sprite.modulate = Color.WHITE
 
 
 func reset_for_run() -> void:
@@ -47,9 +129,11 @@ func reset_for_run() -> void:
 	_recoil = 0.0
 	_muzzle_flash = 0.0
 	_damage_flash = 0.0
+	_tier_pop_scale = 1.0
 	_drone_hit_cooldowns.clear()
 	_frost_timer = 1.6
 	_on_stats_updated()
+	_refresh_ship_sprite(false)
 
 
 func set_aim_world_position(world_pos: Vector2) -> void:
@@ -72,6 +156,7 @@ func _on_stats_updated() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	_recoil = lerpf(_recoil, 0.0, 1.0 - exp(-22.0 * delta))
+	_tier_pop_scale = lerpf(_tier_pop_scale, 1.0, 1.0 - exp(-12.0 * delta))
 	_muzzle_flash = maxf(0.0, _muzzle_flash - delta * 11.0)
 	_damage_flash = maxf(0.0, _damage_flash - delta * 4.5)
 	var drone_speed: float = 2.95 if GameManager.has_cryo_satellites else 2.35
@@ -81,10 +166,12 @@ func _process(delta: float) -> void:
 		# Graceful live orbit animation in main menu
 		target_angle = fmod(_time * 0.78 - PI * 0.5, TAU)
 		turret_angle = lerp_angle(turret_angle, target_angle, 1.0 - exp(-10.0 * delta))
+		_update_ship_sprite_transform()
 		queue_redraw()
 		return
 
 	if GameManager.state != GameManager.GameState.PLAYING or GameManager.current_hp <= 0.0:
+		_update_ship_sprite_transform()
 		queue_redraw()
 		return
 
@@ -113,6 +200,7 @@ func _process(delta: float) -> void:
 			_trigger_frost_nova()
 			_frost_timer = _frost_interval
 
+	_update_ship_sprite_transform()
 	queue_redraw()
 
 
@@ -123,7 +211,7 @@ func _update_overdrive_beam(delta: float) -> void:
 	_beam_tick_timer = BEAM_TICK_INTERVAL
 
 	var forward: Vector2 = Vector2.RIGHT.rotated(turret_angle)
-	var beam_start: Vector2 = global_position + forward * (ORBIT_RADIUS + 20.0)
+	var beam_start: Vector2 = global_position + forward * (_get_ship_orbit_radius() + _get_ship_nose_offset())
 	var tick_base_dmg: float = GameManager.get_damage() * 0.78
 	var hit_any: bool = false
 
@@ -177,7 +265,7 @@ func _fire_volley() -> void:
 	var count: int = maxi(1, GameManager.projectile_count)
 	var forward: Vector2 = Vector2.RIGHT.rotated(turret_angle)
 	var right: Vector2 = Vector2(-forward.y, forward.x)
-	var muzzle_origin: Vector2 = global_position + forward * (ORBIT_RADIUS + 20.0)
+	var muzzle_origin: Vector2 = global_position + forward * (_get_ship_orbit_radius() + _get_ship_nose_offset())
 
 	var base_dmg: float = GameManager.get_damage()
 	var pierce: int = GameManager.pierce_count
@@ -384,13 +472,15 @@ func _draw() -> void:
 
 	# Turret position & beam / aim line
 	var forward: Vector2 = Vector2.RIGHT.rotated(turret_angle)
-	var turret_pos: Vector2 = forward * (ORBIT_RADIUS - _recoil)
+	var orbit_r: float = _get_ship_orbit_radius()
+	var nose_off: float = _get_ship_nose_offset()
+	var turret_pos: Vector2 = forward * (orbit_r - _recoil)
 
 	if GameManager.state == GameManager.GameState.PLAYING:
 		if GameManager.overdrive_active:
-			_draw_overdrive_beam(turret_pos + forward * 24.0, forward, skin)
+			_draw_overdrive_beam(turret_pos + forward * nose_off, forward, skin)
 		else:
-			var aim_start: Vector2 = turret_pos + forward * 24.0
+			var aim_start: Vector2 = turret_pos + forward * nose_off
 			var segments: int = 12
 			for s: int in range(segments):
 				var t0: float = float(s) / float(segments)
@@ -400,9 +490,9 @@ func _draw() -> void:
 				var seg_alpha: float = (1.0 - t0) * 0.32
 				draw_line(p0, p1, Color(aim_col.r, aim_col.g, aim_col.b, seg_alpha), 2.0, true)
 
-	# Orbiting Turret Craft
+	# Subtle neon under-glow & muzzle flash for orbiting pixel-art spacecraft
 	var turret_col: Color = Color(1.75, 0.45, 1.15, 1.0) if GameManager.overdrive_active else primary_col
-	_draw_turret(turret_pos, turret_angle, turret_col, muzzle_col)
+	_draw_turret(turret_pos, turret_angle, turret_col, muzzle_col, nose_off)
 
 	# Orbital Drones (upgraded to Cryo Satellites when evolved!)
 	if GameManager.orbital_drone_count > 0:
@@ -436,7 +526,23 @@ func _draw_overdrive_beam(origin: Vector2, forward: Vector2, skin: Dictionary) -
 	draw_circle(origin, 12.0 * pulse_w, Color(1.2, 1.2, 1.2, 1.0))
 
 
-func _draw_turret(pos: Vector2, angle: float, color: Color, muzzle_col: Color) -> void:
+func _draw_turret(pos: Vector2, angle: float, color: Color, muzzle_col: Color, nose_off: float) -> void:
+	# Soft neon thruster & aura beneath the pixel-art ShipSprite (fallback polygon if texture missing)
+	if _ship_sprite != null and _ship_sprite.texture != null:
+		var aura_r: float = 20.0 + float(_visual_ship_tier) * 3.8
+		draw_circle(pos, aura_r, Color(color.r, color.g, color.b, 0.14))
+		# Subtle animated rear thruster glow behind the ship
+		var rear: Vector2 = pos - Vector2(nose_off * 0.84, 0.0).rotated(angle)
+		var thr_pulse: float = 0.75 + 0.25 * sin(_time * 28.0)
+		draw_circle(rear, (7.0 + float(_visual_ship_tier) * 1.4) * thr_pulse, Color(color.r, color.g, color.b, 0.34))
+		draw_circle(rear, (3.2 + float(_visual_ship_tier) * 0.5) * thr_pulse, Color(1.0, 1.0, 1.0, 0.65))
+		# Muzzle flash at front barrel tip
+		if _muzzle_flash > 0.05 and not GameManager.overdrive_active:
+			var muzzle: Vector2 = pos + Vector2(nose_off, 0.0).rotated(angle)
+			draw_circle(muzzle, 16.0 * _muzzle_flash, Color(muzzle_col.r, muzzle_col.g, muzzle_col.b, 0.45 * _muzzle_flash))
+			draw_circle(muzzle, 8.0 * _muzzle_flash, Color(1.2, 1.2, 1.2, 0.95 * _muzzle_flash))
+		return
+
 	var local_pts: PackedVector2Array = PackedVector2Array([
 		Vector2(26.0, 0.0),
 		Vector2(-14.0, -18.0),
@@ -455,12 +561,10 @@ func _draw_turret(pos: Vector2, angle: float, color: Color, muzzle_col: Color) -
 	closed.append(world_pts[0])
 	draw_polyline(closed, color, 3.4, true)
 
-	# Cockpit / Energy core on turret
 	var center_core: Vector2 = pos + Vector2(2.0, 0.0).rotated(angle)
 	draw_circle(center_core, 6.2, color)
 	draw_circle(center_core, 3.0, Color(1.0, 1.0, 1.0, 0.95))
 
-	# Muzzle flash
 	if _muzzle_flash > 0.05 and not GameManager.overdrive_active:
 		var muzzle: Vector2 = pos + Vector2(26.0, 0.0).rotated(angle)
 		draw_circle(muzzle, 15.0 * _muzzle_flash, Color(muzzle_col.r, muzzle_col.g, muzzle_col.b, 0.45 * _muzzle_flash))
