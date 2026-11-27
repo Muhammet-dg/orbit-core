@@ -66,21 +66,37 @@ func _process(delta: float) -> void:
 
 func _draw() -> void:
 	var pulse: float = 1.0 + sin(_age * 7.5 + _spin_angle) * 0.12
-	var r: float = _base_radius * pulse
+	var r: float = (_base_radius + 1.5) * pulse
 	var pts: PackedVector2Array = PackedVector2Array([
-		Vector2(0.0, -r * 1.35).rotated(_spin_angle),
-		Vector2(r * 0.85, 0.0).rotated(_spin_angle),
-		Vector2(0.0, r * 1.35).rotated(_spin_angle),
-		Vector2(-r * 0.85, 0.0).rotated(_spin_angle),
+		Vector2(0.0, -r * 1.38).rotated(_spin_angle),
+		Vector2(r * 0.88, 0.0).rotated(_spin_angle),
+		Vector2(0.0, r * 1.38).rotated(_spin_angle),
+		Vector2(-r * 0.88, 0.0).rotated(_spin_angle),
 	])
 	var outer_pts: PackedVector2Array = PackedVector2Array()
 	for p: Vector2 in pts:
-		outer_pts.append(p * 1.55)
+		outer_pts.append(p * 1.58)
 
-	draw_colored_polygon(outer_pts, Color(_color.r, _color.g, _color.b, 0.22))
-	draw_colored_polygon(pts, _color)
+	# Subtle speed streak when pulled by magnet
+	if _magnetized and _velocity.length_squared() > 4000.0:
+		var back_dir: Vector2 = -_velocity.normalized()
+		draw_line(Vector2.ZERO, back_dir * (r * 2.6), Color(_color.r, _color.g, _color.b, 0.34), r * 0.72, true)
+		draw_line(Vector2.ZERO, back_dir * (r * 1.5), Color(1.0, 1.0, 1.0, 0.45), r * 0.28, true)
 
+	# Soft radial pickup halo so crystals pop distinctly from tiny background stars
+	draw_circle(Vector2.ZERO, r * 1.85, Color(_color.r, _color.g, _color.b, 0.14))
+	draw_circle(Vector2.ZERO, r * 1.25, Color(0.03, 0.05, 0.11, 0.65))
+	draw_colored_polygon(outer_pts, Color(_color.r, _color.g, _color.b, 0.30))
+
+	# Vibrant faceted gem body + crisp bright rim
+	var bright_col: Color = Color(_color.r * 1.12, _color.g * 1.12, _color.b * 1.12, 1.0)
+	draw_colored_polygon(pts, bright_col)
+	var closed: PackedVector2Array = pts.duplicate()
+	closed.append(pts[0])
+	draw_polyline(closed, Color(1.0, 1.0, 1.0, 0.82), 1.8, true)
+
+	# Bright sparkling white-hot core facet
 	var inner_pts: PackedVector2Array = PackedVector2Array()
 	for p: Vector2 in pts:
-		inner_pts.append(p * 0.48)
-	draw_colored_polygon(inner_pts, Color(1.0, 1.0, 1.0, 0.9))
+		inner_pts.append(p * 0.50)
+	draw_colored_polygon(inner_pts, Color(1.0, 1.0, 1.0, 0.96))

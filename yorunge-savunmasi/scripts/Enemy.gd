@@ -298,30 +298,41 @@ func _draw() -> void:
 	var is_flashing: bool = _hit_flash_timer > 0.0
 	var is_slowed: bool = _slow_timer > 0.0
 
-	var main_col: Color = Color(2.3, 2.3, 2.3, 1.0) if is_flashing else Color(base_color.r * 1.25, base_color.g * 1.25, base_color.b * 1.25, 1.0)
+	var main_col: Color = Color(2.3, 2.3, 2.3, 1.0) if is_flashing else Color(base_color.r * 1.35, base_color.g * 1.35, base_color.b * 1.35, 1.0)
 	if is_slowed and not is_flashing:
 		main_col = main_col.lerp(Color(0.45, 1.35, 1.65, 1.0), 0.55)
 
-	var fill_col: Color = Color(2.2, 2.2, 2.2, 1.0) if is_flashing else Color(0.06, 0.07, 0.14, 0.94)
+	# Rich enemy-tinted dark body fill so hostile silhouettes pop sharply off dark space
+	var tinted_fill: Color = Color(
+		lerpf(0.07, base_color.r, 0.24),
+		lerpf(0.07, base_color.g, 0.24),
+		lerpf(0.13, base_color.b, 0.24),
+		0.96
+	)
+	var fill_col: Color = Color(2.2, 2.2, 2.2, 1.0) if is_flashing else tinted_fill
 	var pts: PackedVector2Array = _build_shape_points(r)
 
-	# Outer neon aura
+	# Layered outer threat halo + soft silhouette separation
+	var wide_aura_pts: PackedVector2Array = PackedVector2Array()
 	var aura_pts: PackedVector2Array = PackedVector2Array()
 	for p: Vector2 in pts:
-		aura_pts.append(p * 1.24)
-	draw_colored_polygon(aura_pts, Color(main_col.r, main_col.g, main_col.b, 0.22))
+		wide_aura_pts.append(p * 1.38)
+		aura_pts.append(p * 1.18)
+	draw_colored_polygon(wide_aura_pts, Color(main_col.r, main_col.g, main_col.b, 0.14))
+	draw_colored_polygon(aura_pts, Color(main_col.r, main_col.g, main_col.b, 0.28))
 
-	# Body fill + bright geometric border
+	# Body fill + high-visibility neon border
 	draw_colored_polygon(pts, fill_col)
 	var closed_pts: PackedVector2Array = pts.duplicate()
 	closed_pts.append(pts[0])
-	draw_polyline(closed_pts, main_col, 4.2 if enemy_type == EnemyType.BOSS else 3.2, true)
+	draw_polyline(closed_pts, main_col, 4.8 if enemy_type == EnemyType.BOSS else 3.8, true)
 
-	# Inner glowing geometric core
+	# Inner glowing geometric core + hot center glint for instant threat readability
 	var inner_pts: PackedVector2Array = PackedVector2Array()
 	for p: Vector2 in pts:
-		inner_pts.append(p * 0.44)
-	draw_colored_polygon(inner_pts, Color(main_col.r, main_col.g, main_col.b, 0.85))
+		inner_pts.append(p * 0.48)
+	draw_colored_polygon(inner_pts, Color(main_col.r, main_col.g, main_col.b, 0.92))
+	draw_circle(Vector2.ZERO, maxf(2.6, r * 0.16), Color(1.0, 1.0, 1.0, 0.85))
 
 	# Frost ring overlay when slowed
 	if is_slowed and not is_flashing:
@@ -331,13 +342,15 @@ func _draw() -> void:
 	if enemy_type == EnemyType.BOSS:
 		_draw_boss_details(r, is_flashing)
 
-	# Compact HP bar under damaged regular enemies
+	# Compact HP bar under damaged regular enemies with crisp contrast border
 	if enemy_type != EnemyType.BOSS and hp < max_hp and hp > 0.0:
-		var bar_w: float = maxf(32.0, r * 1.65)
-		var bar_h: float = 5.0
+		var bar_w: float = maxf(34.0, r * 1.72)
+		var bar_h: float = 5.5
 		var y_off: float = r + 11.0
 		var ratio: float = clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0)
-		draw_rect(Rect2(-bar_w * 0.5, y_off, bar_w, bar_h), Color(0.08, 0.1, 0.18, 0.85), true)
+		var bg_rect: Rect2 = Rect2(-bar_w * 0.5, y_off, bar_w, bar_h)
+		draw_rect(bg_rect.grow(1.2), Color(0.02, 0.03, 0.07, 0.92), true)
+		draw_rect(bg_rect, Color(0.10, 0.13, 0.22, 0.90), true)
 		draw_rect(Rect2(-bar_w * 0.5, y_off, bar_w * ratio, bar_h), main_col, true)
 
 
