@@ -10,6 +10,7 @@ var _layer: CanvasLayer
 var _root_panel: ColorRect
 var _card: PanelContainer
 var _title_label: Label
+var _badge_label: Label
 var _placement_label: Label
 var _status_label: Label
 var _progress_bar: ProgressBar
@@ -33,7 +34,7 @@ func show_rewarded(placement: String, on_reward: Callable) -> void:
 			on_reward.call()
 		ad_finished.emit("rewarded", true)
 		return
-	_run_mock_ad("REWARDED AD", placement.to_upper(), MOCK_AD_DURATION, on_reward)
+	_run_mock_ad(Localization.t("ad_rewarded"), placement.to_upper(), MOCK_AD_DURATION, on_reward)
 
 
 func show_interstitial(on_closed: Callable = Callable()) -> void:
@@ -44,7 +45,7 @@ func show_interstitial(on_closed: Callable = Callable()) -> void:
 			on_closed.call()
 		ad_finished.emit("interstitial", false)
 		return
-	_run_mock_ad("INTERSTITIAL AD", "POST-RUN BREAK", MOCK_AD_DURATION, on_closed)
+	_run_mock_ad(Localization.t("ad_interstitial"), Localization.t("ad_post_run"), MOCK_AD_DURATION, on_closed)
 
 
 func purchase_remove_ads() -> void:
@@ -58,9 +59,11 @@ func _run_mock_ad(ad_title: String, placement_text: String, duration: float, cal
 	get_tree().paused = true
 	ad_started.emit(ad_title)
 
+	if _badge_label != null:
+		_badge_label.text = Localization.t("ad_badge")
 	_title_label.text = ad_title
 	_placement_label.text = "MOCK SDK  •  %s" % placement_text
-	_status_label.text = "Simulating AdMob response..."
+	_status_label.text = Localization.t("ad_simulating")
 	_progress_bar.value = 0.0
 	if _progress_bar is UIStyle.NeonBar:
 		(_progress_bar as UIStyle.NeonBar).snap_trail_to_value()
@@ -82,7 +85,7 @@ func _run_mock_ad(ad_title: String, placement_text: String, duration: float, cal
 	bar_tween.tween_property(_progress_bar, "value", 100.0, duration).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	await bar_tween.finished
 
-	_status_label.text = "REWARD READY!"
+	_status_label.text = Localization.t("ad_ready")
 	var close_tween: Tween = create_tween()
 	close_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	close_tween.tween_property(_root_panel, "modulate:a", 0.0, 0.14)
@@ -146,9 +149,10 @@ func _build_mock_ad_overlay() -> void:
 	badge_row.add_child(UIIcons.make_icon_rect("crystal", 28, Color.WHITE))
 
 	var badge: Label = Label.new()
-	badge.text = "TEST AD PREVIEW"
+	badge.text = Localization.t("ad_badge")
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UIStyle.apply_label_font(badge, 22, Color("#FFD166"), true)
+	_badge_label = badge
 	badge_row.add_child(badge)
 
 	_title_label = Label.new()

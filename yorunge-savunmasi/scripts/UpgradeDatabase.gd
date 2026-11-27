@@ -153,7 +153,37 @@ static func get_rarity_color(rarity: int) -> Color:
 
 
 static func get_rarity_name(rarity: int) -> String:
-	return str(RARITY_NAMES.get(rarity, "COMMON"))
+	match rarity:
+		Rarity.COMMON:
+			return Localization.t("rarity_common")
+		Rarity.RARE:
+			return Localization.t("rarity_rare")
+		Rarity.EPIC:
+			return Localization.t("rarity_epic")
+		Rarity.EVOLUTION:
+			return Localization.t("rarity_evolution")
+	return Localization.t("rarity_common")
+
+
+static func get_upgrade_title(data: Dictionary) -> String:
+	var uid: String = str(data.get("id", ""))
+	var key: String = "upg_%s_title" % uid
+	var res: String = Localization.t(key)
+	return str(data.get("title", "")) if res == key else res
+
+
+static func get_upgrade_desc(data: Dictionary) -> String:
+	var uid: String = str(data.get("id", ""))
+	var key: String = "upg_%s_desc" % uid
+	var res: String = Localization.t(key)
+	return str(data.get("desc", "")) if res == key else res
+
+
+static func get_synergy_label(data: Dictionary) -> String:
+	var uid: String = str(data.get("id", ""))
+	var key: String = "upg_%s_syn" % uid
+	var res: String = Localization.t(key)
+	return str(data.get("synergy_label", "")) if res == key else res
 
 
 static func is_evolution_id(upgrade_id: String) -> bool:

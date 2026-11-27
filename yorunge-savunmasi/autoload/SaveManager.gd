@@ -49,6 +49,7 @@ var best_score: int = 0
 var total_runs: int = 0
 var sound_enabled: bool = true
 var ads_removed: bool = false
+var language: String = Localization.LANG_EN
 var meta_upgrades: Dictionary = {
 	"damage": 0,
 	"fire_rate": 0,
@@ -98,6 +99,9 @@ func load_data() -> void:
 	total_runs = maxi(0, int(data.get("total_runs", 0)))
 	sound_enabled = bool(data.get("sound_enabled", true))
 	ads_removed = bool(data.get("ads_removed", false))
+	var saved_lang: String = str(data.get("language", Localization.LANG_EN))
+	language = saved_lang if Localization.is_supported(saved_lang) else Localization.LANG_EN
+	Localization.set_language(language)
 
 	var saved_meta: Variant = data.get("meta_upgrades", {})
 	if saved_meta is Dictionary:
@@ -153,6 +157,7 @@ func save_data() -> void:
 		"total_runs": total_runs,
 		"sound_enabled": sound_enabled,
 		"ads_removed": ads_removed,
+		"language": language,
 		"meta_upgrades": meta_upgrades,
 		"unlocked_skins": unlocked_skins,
 		"equipped_skin": equipped_skin,
@@ -278,6 +283,16 @@ func set_ads_removed(removed: bool) -> void:
 	if ads_removed == removed:
 		return
 	ads_removed = removed
+	save_data()
+	settings_changed.emit()
+
+
+func set_language(lang: String) -> void:
+	var target: String = lang if Localization.is_supported(lang) else Localization.LANG_EN
+	if language == target and Localization.get_language() == target:
+		return
+	language = target
+	Localization.set_language(target)
 	save_data()
 	settings_changed.emit()
 

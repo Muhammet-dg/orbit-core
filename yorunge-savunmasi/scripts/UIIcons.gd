@@ -86,6 +86,13 @@ const _SVG_DEFS: Dictionary = {
 		<polyline points="5.5,14 12,7.5 18.5,14" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
 		<polyline points="5.5,19.5 12,13 18.5,19.5" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter"/>
 	</svg>""",
+
+	"language": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<circle cx="12" cy="12" r="8.5" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="2.1"/>
+		<ellipse cx="12" cy="12" rx="4" ry="8.5" stroke="#FFFFFF" stroke-width="1.8"/>
+		<line x1="3.8" y1="9.2" x2="20.2" y2="9.2" stroke="#FFFFFF" stroke-width="1.7"/>
+		<line x1="3.8" y1="14.8" x2="20.2" y2="14.8" stroke="#FFFFFF" stroke-width="1.7"/>
+	</svg>""",
 }
 
 static var _svg_cache: Dictionary = {}

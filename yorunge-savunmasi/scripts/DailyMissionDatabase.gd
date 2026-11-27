@@ -162,3 +162,13 @@ static func get_template_by_id(mission_id: String) -> Dictionary:
 static func get_streak_bonus_reward(streak_day: int) -> int:
 	var clamped_day: int = clampi(maxi(1, streak_day), 1, 7)
 	return 80 + (clamped_day - 1) * 25
+
+
+static func get_mission_title(mission_id: String, fallback: String = "") -> String:
+	var key: String = "mission_%s" % mission_id
+	var localized: String = Localization.t(key)
+	if localized != key:
+		return localized
+	if not fallback.is_empty():
+		return fallback
+	return Localization.t("mission_fallback")
