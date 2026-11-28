@@ -744,23 +744,20 @@ func _draw() -> void:
 		var a: float = _time * (1.8 if GameManager.overdrive_active else 0.35) + float(t_idx) * (TAU / 6.0)
 		draw_arc(Vector2.ZERO, orbit_r, a, a + 0.14, 6, Color(orbit_col.r, orbit_col.g, orbit_col.b, 0.85), 3.4, true)
 
-	# Core outer atmospheric halo (sits cleanly behind pixel-art CoreSprite!)
-	var pulse: float = 1.0 + sin(_time * 3.4) * 0.055
 	var core_glow_col: Color = hp_col.lerp(danger, _damage_flash)
-	draw_circle(Vector2.ZERO, core_r * 1.44 * pulse, Color(core_glow_col.r, core_glow_col.g, core_glow_col.b, 0.13))
-	draw_circle(Vector2.ZERO, core_r * 1.16 * pulse, Color(core_glow_col.r, core_glow_col.g, core_glow_col.b, 0.22))
 
 	# Fallback procedural Core only if sprite texture missing
 	if _core_sprite == null or _core_sprite.texture == null:
 		draw_circle(Vector2.ZERO, CORE_RADIUS, Color(0.05, 0.07, 0.15, 0.98))
 		draw_circle(Vector2.ZERO, CORE_RADIUS * 0.42, core_glow_col)
 
-	# Embedded radial HP ring just outside Core sprite rim
-	var hp_ring_r: float = core_r + 7.0
-	draw_arc(Vector2.ZERO, hp_ring_r, 0.0, TAU, 48, Color(0.12, 0.16, 0.28, 0.70), 4.8, true)
-	if hp_ratio > 0.0:
-		var start_a: float = -PI * 0.5
-		draw_arc(Vector2.ZERO, hp_ring_r, start_a, start_a + TAU * hp_ratio, 48, core_glow_col, 4.8, true)
+	# Embedded radial HP ring cleanly outside Core sprite rim (gameplay only)
+	var hp_ring_r: float = core_r + 11.0
+	if GameManager.state != GameManager.GameState.MENU:
+		draw_arc(Vector2.ZERO, hp_ring_r, 0.0, TAU, 48, Color(0.12, 0.16, 0.28, 0.70), 3.8, true)
+		if hp_ratio > 0.0:
+			var start_a: float = -PI * 0.5
+			draw_arc(Vector2.ZERO, hp_ring_r, start_a, start_a + TAU * hp_ratio, 48, core_glow_col, 3.8, true)
 
 	# Frost Nova recharge indicator ring
 	if GameManager.frost_nova_level > 0 and GameManager.state == GameManager.GameState.PLAYING:
