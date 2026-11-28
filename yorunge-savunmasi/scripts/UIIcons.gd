@@ -87,6 +87,11 @@ const _SVG_DEFS: Dictionary = {
 		<polyline points="5.5,19.5 12,13 18.5,19.5" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="square" stroke-linejoin="miter"/>
 	</svg>""",
 
+	"skins": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<polygon points="12,3 20,7.5 20,16.5 12,21 4,16.5 4,7.5" fill="#FFFFFF" fill-opacity="0.16" stroke="#FFFFFF" stroke-width="2.1" stroke-linejoin="miter"/>
+		<polygon points="12,7.5 16,12 12,16.5 8,12" fill="#FFFFFF" fill-opacity="0.32" stroke="#FFFFFF" stroke-width="1.8" stroke-linejoin="miter"/>
+	</svg>""",
+
 	"language": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
 		<circle cx="12" cy="12" r="8.5" fill="#FFFFFF" fill-opacity="0.14" stroke="#FFFFFF" stroke-width="2.1"/>
 		<ellipse cx="12" cy="12" rx="4" ry="8.5" stroke="#FFFFFF" stroke-width="1.8"/>

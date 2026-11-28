@@ -356,6 +356,8 @@ class GlowButton:
 	var _custom_dis_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
 	var _custom_dis_sprite: String = ""
 	var _surface_tint: Color = Color.WHITE
+	var _hero_trim_enabled: bool = false
+	var _hero_trim_color: Color = Color("#A8C4E0")
 
 	func _init() -> void:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -377,8 +379,9 @@ class GlowButton:
 		_custom_dis_col = Color(-1.0, 0.0, 0.0, 0.0)
 		_custom_dis_sprite = ""
 		_surface_tint = Color.WHITE
+		_hero_trim_enabled = false
 
-		var chosen_font: Font = UIStyle.font_display_extrabold() if filled else UIStyle.font_display_bold()
+		var chosen_font: Font = UIStyle.font_display_extrabold() if (filled or font_size >= 40) else UIStyle.font_display_bold()
 		add_theme_font_override("font", chosen_font)
 		add_theme_font_size_override("font_size", font_size)
 
@@ -423,6 +426,11 @@ class GlowButton:
 	func set_surface_tint(tint: Color) -> void:
 		_surface_tint = tint
 		_apply_visual_state()
+
+	func set_hero_trim(enabled: bool, col: Color = Color("#A8C4E0")) -> void:
+		_hero_trim_enabled = enabled
+		_hero_trim_color = col
+		queue_redraw()
 
 	func set_disabled_accent(dis_text_col: Color, _dis_border_col: Color = Color(-1.0, 0.0, 0.0, 0.0), dis_sprite: String = "") -> void:
 		_custom_dis_col = dis_text_col
@@ -524,6 +532,26 @@ class GlowButton:
 			if _last_disabled != disabled:
 				_last_disabled = disabled
 				_apply_visual_state()
+
+	func _draw() -> void:
+		if not _hero_trim_enabled or disabled or size.x < 40.0 or size.y < 32.0:
+			return
+		var pad: float = 12.0
+		var inner: Rect2 = Rect2(pad, pad, size.x - pad * 2.0, size.y - pad * 2.0)
+		var trim_a: float = 0.20 if not _is_hovered else 0.34
+		if _is_pressed_down:
+			trim_a = 0.14
+		# Subtle dark-glass sheen across upper half + razor-thin inner hairline frame
+		draw_rect(Rect2(inner.position.x, inner.position.y, inner.size.x, inner.size.y * 0.44), Color(_hero_trim_color.r, _hero_trim_color.g, _hero_trim_color.b, 0.045), true)
+		draw_rect(inner, Color(_hero_trim_color.r, _hero_trim_color.g, _hero_trim_color.b, trim_a), false, 1.5)
+		# Minimalist side accent pips flanking the CTA
+		var mid_y: float = floor(size.y * 0.5)
+		var bar_w: float = 28.0
+		var bar_col: Color = Color(_hero_trim_color.r, _hero_trim_color.g, _hero_trim_color.b, minf(0.72, trim_a * 2.2))
+		draw_line(Vector2(inner.position.x + 14.0, mid_y), Vector2(inner.position.x + 14.0 + bar_w, mid_y), bar_col, 2.0, true)
+		draw_line(Vector2(inner.end.x - 14.0 - bar_w, mid_y), Vector2(inner.end.x - 14.0, mid_y), bar_col, 2.0, true)
+		draw_rect(Rect2(inner.position.x + 14.0 + bar_w + 6.0, mid_y - 2.0, 4.0, 4.0), bar_col, true)
+		draw_rect(Rect2(inner.end.x - 14.0 - bar_w - 10.0, mid_y - 2.0, 4.0, 4.0), bar_col, true)
 
 	func _apply_patch_key(key: String, mod_col: Color) -> void:
 		if _patch == null:
