@@ -334,7 +334,7 @@ class GlowButton:
 	var _glow_bg: Panel
 	var _glow_sb: StyleBoxFlat
 	var _content_center: CenterContainer
-	var _content_hbox: HBoxContainer
+	var _content_box: BoxContainer
 	var _inner_icon: TextureRect
 	var _inner_label: Label
 
@@ -350,6 +350,7 @@ class GlowButton:
 	var _icon_name: String = ""
 	var _icon_px: int = 28
 	var _icon_only_sprite: bool = false
+	var _vertical_layout: bool = false
 	var _custom_txt_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
 	var _custom_icon_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
 	var _custom_dis_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
@@ -359,7 +360,7 @@ class GlowButton:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		clip_contents = false
 
-	func setup_style(accent: Color, filled: bool, font_size: int, _radius: int, pad_x: int = 24, pad_y: int = 14, glow_size: float = 16.0, glow_strength: float = 0.36, icon_name: String = "", icon_px: int = 30, sprite_override: String = "") -> void:
+	func setup_style(accent: Color, filled: bool, font_size: int, _radius: int, pad_x: int = 24, pad_y: int = 14, glow_size: float = 16.0, glow_strength: float = 0.36, icon_name: String = "", icon_px: int = 30, sprite_override: String = "", vertical_layout: bool = false) -> void:
 		_accent = accent
 		_filled = filled
 		_glow_size = glow_size
@@ -369,6 +370,7 @@ class GlowButton:
 		_custom_sprite_key = sprite_override
 		_sprite_key = sprite_override if not sprite_override.is_empty() else UIStyle.resolve_button_sprite(accent, filled)
 		_icon_only_sprite = false
+		_vertical_layout = vertical_layout
 		_custom_txt_col = Color(-1.0, 0.0, 0.0, 0.0)
 		_custom_icon_col = Color(-1.0, 0.0, 0.0, 0.0)
 		_custom_dis_col = Color(-1.0, 0.0, 0.0, 0.0)
@@ -395,9 +397,13 @@ class GlowButton:
 			add_theme_stylebox_override(state_name, empty_sb)
 
 		_ensure_children()
+		_content_box.vertical = _vertical_layout
 		_inner_label.add_theme_font_override("font", chosen_font)
 		_inner_label.add_theme_font_size_override("font_size", font_size)
-		_content_hbox.add_theme_constant_override("separation", 12 if font_size < 36 else 16)
+		if _vertical_layout:
+			_content_box.add_theme_constant_override("separation", 8)
+		else:
+			_content_box.add_theme_constant_override("separation", 12 if font_size < 36 else 16)
 		_sync_inner_content()
 		_apply_visual_state()
 
@@ -470,24 +476,26 @@ class GlowButton:
 			_content_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			add_child(_content_center)
 
-			_content_hbox = HBoxContainer.new()
-			_content_hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-			_content_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_content_hbox.add_theme_constant_override("separation", 12)
-			_content_center.add_child(_content_hbox)
+			_content_box = BoxContainer.new()
+			_content_box.vertical = _vertical_layout
+			_content_box.alignment = BoxContainer.ALIGNMENT_CENTER
+			_content_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_content_box.add_theme_constant_override("separation", 12)
+			_content_center.add_child(_content_box)
 
 			_inner_icon = TextureRect.new()
 			_inner_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			_inner_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			_inner_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_inner_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 			_inner_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			_content_hbox.add_child(_inner_icon)
+			_content_box.add_child(_inner_icon)
 
 			_inner_label = Label.new()
 			_inner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			_inner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			_inner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_content_hbox.add_child(_inner_label)
+			_content_box.add_child(_inner_label)
 
 	func _sync_inner_content() -> void:
 		if _inner_label == null or _inner_icon == null:

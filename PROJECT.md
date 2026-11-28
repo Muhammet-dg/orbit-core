@@ -86,7 +86,8 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `scenes/FloatingText.tscn` — Vuruş ve kritik hasar sayılarını `Orbitron` fontuyla ekranda yüzdüren `Node2D` + `Label` sahnesi.
 
 ### Oyun ve UI Betikleri (`res://scripts/`)
-- `scripts/Main.gd` — Tek parmak/mouse nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm UI ekranlarını (sadeleştirilmiş Ana Menü, Ayarlar popup'ı, Yükseltmeler alt paneli, Görevler, Kostümler, HUD, Dalga/Boss afişleri, Kartlar, Pause, Revive, Game Over, Vinyet shader) ve canlı dil yenilemesini (`_apply_localization`) yönetir.
+- `scripts/Main.gd` — Sanal analog çubuk/nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm UI ekranlarını (mobil uyumlu geniş tuşlu Ana Menü, Ayarlar popup'ı, Yükseltmeler alt paneli, Görevler, Kostümler, HUD, Dalga/Boss afişleri, Kartlar, Pause, Revive, Game Over, Vinyet shader) ve canlı dil yenilemesini (`_apply_localization`) yönetir.
+- `scripts/OrbitJoystick.gd` — Aktif kostüm rengine ve Overdrive durumuna dinamik uyum sağlayan, hem sabit alt-orta yuvadan hem de ekranda parmağın dokunduğu noktadan dinamik olarak çalışan prosedürel neon yörünge analog çubuğunu çizer ve yönetir.
 - `scripts/Localization.gd` — Çevrimdışı EN/TR yerelleştirme kataloğudur (`Localization.t` / `Localization.tf`); özel isimleri (`ORBIT CORE`, sınıf/silah/kule yetenek adları ve `ORBITAL DREADNOUGHT`) koruyarak tüm arayüzü canlı dil değişimiyle çevirir.
 - `scripts/UIStyle.gd` — Pixel-art 9-slice panel/buton/bar bileşenlerini (`GlassPanel`, `GlowButton`, `NeonBar`, `LevelPips`, `AccentDivider`), `Orbitron`/`Exo 2` font yükleyicisini ve buzlu-cam modal bulanıklık shader'ını sağlar.
 - `scripts/UIIcons.gd` — `assets/ui/icon_*.png` piksel ikonları ile tamamlayıcı satır içi SVG ikonlarını önbellekleyip sunan hibrit ikon kataloğudur.

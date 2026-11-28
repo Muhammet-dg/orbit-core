@@ -41,10 +41,11 @@ void fragment() {
 @onready var _text_container: Node2D = $World/TextContainer
 @onready var _ui_layer: CanvasLayer = $UI
 
-var _is_pointer_down: bool = false
 var _danger_flash: float = 0.0
 var _vignette_mat: ShaderMaterial
 var _vignette_rect: ColorRect
+var _virtual_joystick: OrbitJoystick
+var _hud_joystick_anchor: Control
 
 # Main Menu UI refs
 var _menu_root: Control
@@ -279,6 +280,17 @@ func _process(delta: float) -> void:
 			_finalize_game_over()
 
 
+func _input(event: InputEvent) -> void:
+	if _virtual_joystick == null:
+		return
+	if AdManager.is_ad_showing() or GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
+		if _virtual_joystick.is_tracking_event(event):
+			_virtual_joystick.reset_input()
+		return
+	if _virtual_joystick.is_tracking_event(event):
+		_virtual_joystick.update_tracked_input(event)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if AdManager.is_ad_showing():
 		return
@@ -309,30 +321,14 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
 		return
 
-	if event is InputEventScreenTouch:
-		var touch_ev: InputEventScreenTouch = event as InputEventScreenTouch
-		_is_pointer_down = touch_ev.pressed
-		if touch_ev.pressed:
-			_aim_at_screen_pos(touch_ev.position)
-	elif event is InputEventScreenDrag:
-		var drag_ev: InputEventScreenDrag = event as InputEventScreenDrag
-		_aim_at_screen_pos(drag_ev.position)
-	elif event is InputEventMouseButton:
-		var mb_ev: InputEventMouseButton = event as InputEventMouseButton
-		if mb_ev.button_index == MOUSE_BUTTON_LEFT:
-			_is_pointer_down = mb_ev.pressed
-			if mb_ev.pressed:
-				_aim_at_screen_pos(mb_ev.position)
-	elif event is InputEventMouseMotion:
-		var mm_ev: InputEventMouseMotion = event as InputEventMouseMotion
-		if _is_pointer_down:
-			_aim_at_screen_pos(mm_ev.position)
+	if _virtual_joystick != null:
+		_virtual_joystick.try_begin_input(event)
 
 
-func _aim_at_screen_pos(screen_pos: Vector2) -> void:
-	var inv_xform: Transform2D = get_viewport().get_canvas_transform().affine_inverse()
-	var world_pos: Vector2 = (inv_xform * screen_pos) - _camera.offset
-	_core.set_aim_world_position(world_pos)
+func _on_joystick_aim_direction(dir: Vector2) -> void:
+	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
+		return
+	_core.set_aim_direction(dir)
 
 
 # ---------------------------------------------------------------------------
@@ -416,12 +412,16 @@ func _apply_safe_area_margins() -> void:
 		_menu_outer_margin.add_theme_constant_override("margin_bottom", bottom_pad)
 	if _upgrades_sheet_margin != null:
 		_upgrades_sheet_margin.add_theme_constant_override("margin_bottom", bottom_pad)
+	if _virtual_joystick != null and _hud_joystick_anchor != null:
+		_virtual_joystick.set_home_anchor.call_deferred(_hud_joystick_anchor)
 
 
 func _show_main_menu() -> void:
 	_run_session_id += 1
 	_death_sequence_running = false
 	_revive_active = false
+	if _virtual_joystick != null:
+		_virtual_joystick.reset_input()
 	_wave_manager.reset()
 	_clear_world_entities()
 	GameManager.set_state(GameManager.GameState.MENU)
@@ -461,6 +461,8 @@ func _start_new_run(weekly_mode: bool = false) -> void:
 	_run_session_id += 1
 	_death_sequence_running = false
 	_revive_active = false
+	if _virtual_joystick != null:
+		_virtual_joystick.reset_input()
 	_clear_world_entities()
 
 	_core.scale = Vector2.ONE
@@ -761,6 +763,8 @@ func _on_core_destroyed() -> void:
 	if _death_sequence_running:
 		return
 	_death_sequence_running = true
+	if _virtual_joystick != null:
+		_virtual_joystick.reset_input()
 	var death_session_id: int = _run_session_id
 	AudioManager.play_explosion(true)
 	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 48, 480.0, 1.7)
@@ -1011,7 +1015,7 @@ func _refresh_menu_stats() -> void:
 			cost_btn.disabled = true
 			if cost_btn is UIStyle.GlowButton:
 				var gb: UIStyle.GlowButton = cost_btn as UIStyle.GlowButton
-				gb.setup_style(COL_GOLD, false, 20, 14, 16, 10, 12.0, 0.24, "check", 22)
+				gb.setup_style(COL_GOLD, false, 24, 14, 16, 12, 12.0, 0.24, "check", 26)
 				gb.set_disabled_accent(COL_GOLD, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.62), "panel_topbar_gold")
 		elif affordable:
 			var cost: int = SaveManager.get_meta_cost(uid)
@@ -1026,7 +1030,7 @@ func _refresh_menu_stats() -> void:
 			cost_btn.disabled = false
 			cost_btn.text = "%d" % cost
 			if cost_btn is UIStyle.GlowButton:
-				(cost_btn as UIStyle.GlowButton).setup_style(accent, true, 22, 14, 16, 10, 16.0, 0.42, "crystal", 24)
+				(cost_btn as UIStyle.GlowButton).setup_style(accent, true, 26, 14, 16, 12, 16.0, 0.42, "crystal", 28)
 		else:
 			var cost: int = SaveManager.get_meta_cost(uid)
 			lv_label.text = Localization.tf("lv_short", [lv, max_lv])
@@ -1040,7 +1044,7 @@ func _refresh_menu_stats() -> void:
 			cost_btn.disabled = true
 			cost_btn.text = "%d" % cost
 			if cost_btn is UIStyle.GlowButton:
-				(cost_btn as UIStyle.GlowButton).setup_style(accent, false, 22, 14, 16, 10, 8.0, 0.0, "crystal", 22)
+				(cost_btn as UIStyle.GlowButton).setup_style(accent, false, 26, 14, 16, 12, 8.0, 0.0, "crystal", 26)
 
 	if _menu_upgrades_dot != null:
 		_menu_upgrades_dot.visible = any_affordable
@@ -1160,29 +1164,29 @@ func _refresh_settings_ui() -> void:
 	if _menu_sound_btn != null:
 		_menu_sound_btn.text = sfx_txt
 		if _menu_sound_btn is UIStyle.GlowButton:
-			(_menu_sound_btn as UIStyle.GlowButton).setup_style(sfx_col, false, 22, 16, 20, 12, 12.0, 0.24 if sfx_on else 0.0, sfx_icon, 26, "panel_topbar" if sfx_on else "btn_gray")
+			(_menu_sound_btn as UIStyle.GlowButton).setup_style(sfx_col, false, 26, 16, 22, 14, 12.0, 0.24 if sfx_on else 0.0, sfx_icon, 32, "panel_topbar" if sfx_on else "btn_gray")
 	if _pause_sound_btn != null:
 		_pause_sound_btn.text = Localization.t("pause_sound_on") if sfx_on else Localization.t("pause_sound_off")
 		if _pause_sound_btn is UIStyle.GlowButton:
-			(_pause_sound_btn as UIStyle.GlowButton).setup_style(COL_GOLD if sfx_on else Color("#6C7D9C"), false, 24, 18, 22, 12, 14.0, 0.24 if sfx_on else 0.0, sfx_icon, 28, "panel_topbar_gold" if sfx_on else "btn_gray")
+			(_pause_sound_btn as UIStyle.GlowButton).setup_style(COL_GOLD if sfx_on else Color("#6C7D9C"), false, 28, 18, 24, 14, 14.0, 0.24 if sfx_on else 0.0, sfx_icon, 32, "panel_topbar_gold" if sfx_on else "btn_gray")
 
 	var music_on: bool = SaveManager.music_enabled
 	if _menu_music_btn != null:
 		_menu_music_btn.text = Localization.t("settings_music_on") if music_on else Localization.t("settings_music_off")
 		if _menu_music_btn is UIStyle.GlowButton:
-			(_menu_music_btn as UIStyle.GlowButton).setup_style(COL_CYAN if music_on else Color("#6C7D9C"), false, 18, 14, 14, 10, 10.0, 0.20 if music_on else 0.0, "music", 22, "panel_topbar" if music_on else "btn_gray")
+			(_menu_music_btn as UIStyle.GlowButton).setup_style(COL_CYAN if music_on else Color("#6C7D9C"), false, 24, 16, 20, 14, 10.0, 0.20 if music_on else 0.0, "music", 30, "panel_topbar" if music_on else "btn_gray")
 
 	var haptics_on: bool = SaveManager.haptics_enabled
 	if _menu_haptics_btn != null:
 		_menu_haptics_btn.text = Localization.t("settings_haptics_on") if haptics_on else Localization.t("settings_haptics_off")
 		if _menu_haptics_btn is UIStyle.GlowButton:
-			(_menu_haptics_btn as UIStyle.GlowButton).setup_style(COL_CYAN if haptics_on else Color("#6C7D9C"), false, 18, 14, 14, 10, 10.0, 0.20 if haptics_on else 0.0, "haptics", 22, "panel_topbar" if haptics_on else "btn_gray")
+			(_menu_haptics_btn as UIStyle.GlowButton).setup_style(COL_CYAN if haptics_on else Color("#6C7D9C"), false, 24, 16, 20, 14, 10.0, 0.20 if haptics_on else 0.0, "haptics", 30, "panel_topbar" if haptics_on else "btn_gray")
 
 	var is_tr: bool = SaveManager.language == Localization.LANG_TR
 	if _settings_lang_en_btn != null:
-		_settings_lang_en_btn.setup_style(COL_CYAN, not is_tr, 20, 14, 16, 10, 14.0 if not is_tr else 8.0, 0.36 if not is_tr else 0.14, "", 0, "btn_cyan" if not is_tr else "panel_topbar")
+		_settings_lang_en_btn.setup_style(COL_CYAN, not is_tr, 25, 16, 18, 12, 14.0 if not is_tr else 8.0, 0.36 if not is_tr else 0.14, "", 0, "btn_cyan" if not is_tr else "panel_topbar")
 	if _settings_lang_tr_btn != null:
-		_settings_lang_tr_btn.setup_style(COL_CYAN, is_tr, 20, 14, 16, 10, 14.0 if is_tr else 8.0, 0.36 if is_tr else 0.14, "", 0, "btn_cyan" if is_tr else "panel_topbar")
+		_settings_lang_tr_btn.setup_style(COL_CYAN, is_tr, 25, 16, 18, 12, 14.0 if is_tr else 8.0, 0.36 if is_tr else 0.14, "", 0, "btn_cyan" if is_tr else "panel_topbar")
 
 	if _menu_remove_ads_btn != null:
 		if SaveManager.ads_removed:
@@ -1190,13 +1194,13 @@ func _refresh_settings_ui() -> void:
 			_menu_remove_ads_btn.disabled = true
 			if _menu_remove_ads_btn is UIStyle.GlowButton:
 				var ab: UIStyle.GlowButton = _menu_remove_ads_btn as UIStyle.GlowButton
-				ab.setup_style(UIStyle.COL_EMERALD, false, 22, 16, 20, 12, 10.0, 0.16, "check", 24)
+				ab.setup_style(UIStyle.COL_EMERALD, false, 26, 16, 22, 14, 10.0, 0.16, "check", 30)
 				ab.set_disabled_accent(UIStyle.COL_EMERALD, Color(UIStyle.COL_EMERALD.r, UIStyle.COL_EMERALD.g, UIStyle.COL_EMERALD.b, 0.48), "panel_topbar")
 		else:
 			_menu_remove_ads_btn.text = Localization.t("settings_remove_ads")
 			_menu_remove_ads_btn.disabled = false
 			if _menu_remove_ads_btn is UIStyle.GlowButton:
-				(_menu_remove_ads_btn as UIStyle.GlowButton).setup_style(COL_GOLD, false, 22, 16, 20, 12, 14.0, 0.28, "no_ads", 26, "panel_topbar_gold")
+				(_menu_remove_ads_btn as UIStyle.GlowButton).setup_style(COL_GOLD, false, 26, 16, 22, 14, 14.0, 0.28, "no_ads", 32, "panel_topbar_gold")
 
 	_apply_localization()
 
@@ -1234,7 +1238,9 @@ func _refresh_active_upgrades_strip() -> void:
 		_hud_upgrades_bar.add_child(pill)
 
 
-func _on_game_state_changed(_new_state: GameManager.GameState) -> void:
+func _on_game_state_changed(new_state: GameManager.GameState) -> void:
+	if new_state != GameManager.GameState.PLAYING and _virtual_joystick != null:
+		_virtual_joystick.reset_input()
 	_refresh_overdrive_ui()
 
 
@@ -1930,32 +1936,37 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(_hud_root)
 
+	# Full-screen orbital virtual analog joystick layer (renders beneath HUD buttons)
+	_virtual_joystick = OrbitJoystick.new()
+	_virtual_joystick.aim_direction_changed.connect(_on_joystick_aim_direction)
+	_hud_root.add_child(_virtual_joystick)
+
 	_hud_top_margin = MarginContainer.new()
 	_hud_top_margin.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_hud_top_margin.offset_bottom = 300.0
+	_hud_top_margin.offset_bottom = 360.0
 	_hud_top_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_top_margin.add_theme_constant_override("margin_left", 32)
-	_hud_top_margin.add_theme_constant_override("margin_right", 32)
+	_hud_top_margin.add_theme_constant_override("margin_left", 28)
+	_hud_top_margin.add_theme_constant_override("margin_right", 28)
 	_hud_top_margin.add_theme_constant_override("margin_top", 44)
 	_hud_root.add_child(_hud_top_margin)
 
 	var top_stack: VBoxContainer = VBoxContainer.new()
 	top_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_stack.add_theme_constant_override("separation", 16)
+	top_stack.add_theme_constant_override("separation", 14)
 	_hud_top_margin.add_child(top_stack)
 
 	var top_row: HBoxContainer = HBoxContainer.new()
 	top_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	top_row.add_theme_constant_override("separation", 16)
+	top_row.add_theme_constant_override("separation", 14)
 	top_stack.add_child(top_row)
 
 	# Wave Telemetry Module (Pixel topbar frame — clearly non-clickable)
 	var wave_panel: PanelContainer = PanelContainer.new()
-	wave_panel.custom_minimum_size = Vector2(268.0, 82.0)
+	wave_panel.custom_minimum_size = Vector2(276.0, 96.0)
 	wave_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wave_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	wave_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 18, 10, Color(0.92, 0.96, 1.0, 0.92)))
+	wave_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 18, 12, Color(0.92, 0.96, 1.0, 0.92)))
 	top_row.add_child(wave_panel)
 
 	var wave_v: VBoxContainer = VBoxContainer.new()
@@ -1969,11 +1980,11 @@ func _build_hud() -> void:
 	wave_hdr.add_theme_constant_override("separation", 8)
 	wave_v.add_child(wave_hdr)
 
-	wave_hdr.add_child(UIIcons.make_icon_rect("wave", 26, COL_CYAN))
+	wave_hdr.add_child(UIIcons.make_icon_rect("wave", 28, COL_CYAN))
 
 	_hud_wave_label = Label.new()
 	_hud_wave_label.text = "WAVE 1"
-	UIStyle.apply_display_font(_hud_wave_label, 24, COL_CYAN, false)
+	UIStyle.apply_display_font(_hud_wave_label, 26, COL_CYAN, false)
 	wave_hdr.add_child(_hud_wave_label)
 
 	_hud_wave_bar = _make_progress_bar(COL_CYAN, 16.0)
@@ -2024,12 +2035,12 @@ func _build_hud() -> void:
 	UIStyle.apply_display_font(_hud_streak_label, 17, COL_CYAN, true)
 	_hud_streak_badge.add_child(_hud_streak_label)
 
-	# Right Crystal Telemetry (Pixel gold topbar frame) + Pixel Pause Tile Button
+	# Right Crystal Telemetry (Pixel gold topbar frame) + Generous Pixel Pause Tile Button
 	var cry_panel: PanelContainer = PanelContainer.new()
-	cry_panel.custom_minimum_size = Vector2(170.0, 82.0)
+	cry_panel.custom_minimum_size = Vector2(178.0, 96.0)
 	cry_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cry_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	cry_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 16, 10, Color(0.96, 0.96, 1.0, 0.92)))
+	cry_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 16, 12, Color(0.96, 0.96, 1.0, 0.92)))
 	top_row.add_child(cry_panel)
 
 	var cry_h: HBoxContainer = HBoxContainer.new()
@@ -2038,22 +2049,31 @@ func _build_hud() -> void:
 	cry_h.add_theme_constant_override("separation", 8)
 	cry_panel.add_child(cry_h)
 
-	cry_h.add_child(UIIcons.make_icon_rect("crystal", 28, COL_GOLD))
+	cry_h.add_child(UIIcons.make_icon_rect("crystal", 30, COL_GOLD))
 
 	_hud_crystals_label = Label.new()
 	_hud_crystals_label.text = "0"
 	_hud_crystals_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hud_crystals_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(_hud_crystals_label, 28, COL_GOLD, false)
+	UIStyle.apply_display_font(_hud_crystals_label, 30, COL_GOLD, false)
 	cry_h.add_child(_hud_crystals_label)
 
 	var pause_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	pause_btn.text = ""
-	pause_btn.custom_minimum_size = Vector2(82.0, 82.0)
-	pause_btn.setup_icon_sprite_button("pause", 78, COL_CYAN)
+	pause_btn.custom_minimum_size = Vector2(96.0, 96.0)
+	pause_btn.setup_icon_sprite_button("pause", 90, COL_CYAN)
 	_attach_button_juice(pause_btn)
 	pause_btn.pressed.connect(_open_pause_menu)
 	top_row.add_child(pause_btn)
+
+	# Active Upgrades Multiplier Strip (kept cleanly at top so thumb/joystick never covers or shifts it!)
+	_hud_upgrades_bar = HFlowContainer.new()
+	_hud_upgrades_bar.alignment = FlowContainer.ALIGNMENT_CENTER
+	_hud_upgrades_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_upgrades_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_upgrades_bar.add_theme_constant_override("h_separation", 10)
+	_hud_upgrades_bar.add_theme_constant_override("v_separation", 8)
+	top_stack.add_child(_hud_upgrades_bar)
 
 	# Weekly Mutator Active Badge (hidden during normal runs)
 	var weekly_center: CenterContainer = CenterContainer.new()
@@ -2107,20 +2127,21 @@ func _build_hud() -> void:
 	_hud_boss_bar = boss_bar
 	boss_v.add_child(_hud_boss_bar)
 
-	# Bottom HP bar + Active upgrades strip + Overdrive Controls
+	# Bottom HUD: Overdrive Controls -> Fixed Analog Joystick Dock -> Core HP Bar
 	_hud_bottom_margin = MarginContainer.new()
 	_hud_bottom_margin.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_hud_bottom_margin.offset_top = -380.0
+	_hud_bottom_margin.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_hud_bottom_margin.offset_top = -540.0
 	_hud_bottom_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_bottom_margin.add_theme_constant_override("margin_left", 32)
-	_hud_bottom_margin.add_theme_constant_override("margin_right", 32)
+	_hud_bottom_margin.add_theme_constant_override("margin_left", 28)
+	_hud_bottom_margin.add_theme_constant_override("margin_right", 28)
 	_hud_bottom_margin.add_theme_constant_override("margin_bottom", 46)
 	_hud_root.add_child(_hud_bottom_margin)
 
 	var bottom_v: VBoxContainer = VBoxContainer.new()
 	bottom_v.alignment = BoxContainer.ALIGNMENT_END
 	bottom_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_v.add_theme_constant_override("separation", 16)
+	bottom_v.add_theme_constant_override("separation", 14)
 	_hud_bottom_margin.add_child(bottom_v)
 
 	# Overdrive Action Controls (Ready Button / Boss AD Button / Starter Drop AD / Active Drain Bar)
@@ -2130,9 +2151,9 @@ func _build_hud() -> void:
 
 	var sd_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	sd_btn.text = Localization.t("starter_drop_ad")
-	sd_btn.custom_minimum_size = Vector2(520.0, 72.0)
+	sd_btn.custom_minimum_size = Vector2(580.0, 88.0)
 	sd_btn.visible = false
-	sd_btn.setup_style(COL_GOLD, true, 22, 18, 22, 10, 18.0, 0.42, "star", 26, "btn_gold")
+	sd_btn.setup_style(COL_GOLD, true, 25, 18, 24, 12, 18.0, 0.42, "star", 30, "btn_gold")
 	_attach_button_juice(sd_btn)
 	sd_btn.pressed.connect(_on_starter_drop_pressed)
 	_starter_drop_btn = sd_btn
@@ -2140,9 +2161,9 @@ func _build_hud() -> void:
 
 	var od_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	od_btn.text = "OVERDRIVE"
-	od_btn.custom_minimum_size = Vector2(460.0, 84.0)
+	od_btn.custom_minimum_size = Vector2(520.0, 96.0)
 	od_btn.visible = false
-	od_btn.setup_style(COL_MAGENTA, true, 30, 24, 28, 14, 22.0, 0.50, "bolt", 34, "btn_pink")
+	od_btn.setup_style(COL_MAGENTA, true, 32, 24, 28, 16, 22.0, 0.50, "bolt", 38, "btn_pink")
 	_attach_button_juice(od_btn)
 	od_btn.pressed.connect(_on_overdrive_btn_pressed)
 	_overdrive_btn = od_btn
@@ -2150,16 +2171,16 @@ func _build_hud() -> void:
 
 	var boss_od_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	boss_od_btn.text = "INSTANT OVERDRIVE (AD)"
-	boss_od_btn.custom_minimum_size = Vector2(540.0, 74.0)
+	boss_od_btn.custom_minimum_size = Vector2(600.0, 88.0)
 	boss_od_btn.visible = false
-	boss_od_btn.setup_style(COL_GOLD, false, 22, 20, 24, 12, 16.0, 0.32, "bolt", 28, "panel_topbar_gold")
+	boss_od_btn.setup_style(COL_GOLD, false, 25, 20, 24, 12, 16.0, 0.32, "bolt", 30, "panel_topbar_gold")
 	_attach_button_juice(boss_od_btn)
 	boss_od_btn.pressed.connect(_on_boss_overdrive_ad_pressed)
 	_boss_overdrive_ad_btn = boss_od_btn
 	od_center.add_child(_boss_overdrive_ad_btn)
 
 	var od_box: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
-	od_box.custom_minimum_size = Vector2(560.0, 78.0)
+	od_box.custom_minimum_size = Vector2(580.0, 84.0)
 	od_box.visible = false
 	od_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	od_box.configure_pixel("panel_topbar_pink", 24, 12, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.34), 18)
@@ -2180,7 +2201,7 @@ func _build_hud() -> void:
 	_overdrive_active_label = Label.new()
 	_overdrive_active_label.text = "OVERDRIVE BEAM  4.0s"
 	_overdrive_active_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(_overdrive_active_label, 20, COL_GOLD, false)
+	UIStyle.apply_display_font(_overdrive_active_label, 21, COL_GOLD, false)
 	od_hdr.add_child(_overdrive_active_label)
 
 	var od_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
@@ -2189,14 +2210,12 @@ func _build_hud() -> void:
 	_overdrive_active_bar = od_bar
 	od_v.add_child(_overdrive_active_bar)
 
-	# Active Upgrades Multiplier Strip
-	_hud_upgrades_bar = HFlowContainer.new()
-	_hud_upgrades_bar.alignment = FlowContainer.ALIGNMENT_CENTER
-	_hud_upgrades_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hud_upgrades_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_upgrades_bar.add_theme_constant_override("h_separation", 10)
-	_hud_upgrades_bar.add_theme_constant_override("v_separation", 8)
-	bottom_v.add_child(_hud_upgrades_bar)
+	# Dedicated fixed-height resting home dock for the Analog Joystick (never shifts vertically!)
+	_hud_joystick_anchor = Control.new()
+	_hud_joystick_anchor.custom_minimum_size = Vector2(0.0, 240.0)
+	_hud_joystick_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_v.add_child(_hud_joystick_anchor)
+	_virtual_joystick.set_home_anchor.call_deferred(_hud_joystick_anchor)
 
 	# Core HP Bar Module (Pixel Frame + Pixel Bar + Delayed Damage Trail)
 	_hud_hp_panel = UIStyle.GlassPanel.new()
@@ -2320,19 +2339,19 @@ func _build_banners() -> void:
 
 func _make_notification_dot() -> Panel:
 	var dot: Panel = Panel.new()
-	dot.custom_minimum_size = Vector2(16.0, 16.0)
-	dot.size = Vector2(16.0, 16.0)
+	dot.custom_minimum_size = Vector2(22.0, 22.0)
+	dot.size = Vector2(22.0, 22.0)
 	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dot.anchor_left = 1.0
 	dot.anchor_right = 1.0
 	dot.anchor_top = 0.0
 	dot.anchor_bottom = 0.0
-	dot.offset_left = -12.0
-	dot.offset_right = 4.0
-	dot.offset_top = -4.0
-	dot.offset_bottom = 12.0
+	dot.offset_left = -16.0
+	dot.offset_right = 6.0
+	dot.offset_top = -6.0
+	dot.offset_bottom = 16.0
 	dot.visible = false
-	var sb: StyleBoxFlat = UIStyle.make_glow_stylebox(COL_GOLD, Color("#070913"), 2, 8, 0, 0, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.72), 10)
+	var sb: StyleBoxFlat = UIStyle.make_glow_stylebox(COL_GOLD, Color("#070913"), 2, 11, 0, 0, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.78), 12)
 	dot.add_theme_stylebox_override("panel", sb)
 	return dot
 
@@ -2344,41 +2363,41 @@ func _build_main_menu() -> void:
 
 	_menu_outer_margin = MarginContainer.new()
 	_menu_outer_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_menu_outer_margin.add_theme_constant_override("margin_left", 32)
-	_menu_outer_margin.add_theme_constant_override("margin_right", 32)
+	_menu_outer_margin.add_theme_constant_override("margin_left", 28)
+	_menu_outer_margin.add_theme_constant_override("margin_right", 28)
 	_menu_outer_margin.add_theme_constant_override("margin_top", 48)
 	_menu_outer_margin.add_theme_constant_override("margin_bottom", 48)
 	_menu_root.add_child(_menu_outer_margin)
 
 	var layout: VBoxContainer = VBoxContainer.new()
-	layout.add_theme_constant_override("separation", 24)
+	layout.add_theme_constant_override("separation", 20)
 	_menu_layout_box = layout
 	_menu_outer_margin.add_child(layout)
 
-	# 1. Clean Top Bar: Left = Gold Crystal Readout | Right = Single Settings Gear Button
+	# 1. Clean Top Bar: Left = Gold Crystal Readout | Right = Large Mobile-Friendly Settings Gear Button
 	var top_bar: HBoxContainer = HBoxContainer.new()
 	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_bar.add_theme_constant_override("separation", 16)
 	layout.add_child(top_bar)
 
 	var crystal_pill: PanelContainer = PanelContainer.new()
-	crystal_pill.custom_minimum_size = Vector2(168.0, 64.0)
+	crystal_pill.custom_minimum_size = Vector2(216.0, 96.0)
 	crystal_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crystal_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	crystal_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 20, 8, Color(0.86, 0.92, 1.0, 0.88)))
+	crystal_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 24, 12, Color(0.86, 0.92, 1.0, 0.90)))
 	top_bar.add_child(crystal_pill)
 
 	var cry_group: HBoxContainer = HBoxContainer.new()
 	cry_group.alignment = BoxContainer.ALIGNMENT_CENTER
 	cry_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cry_group.add_theme_constant_override("separation", 8)
+	cry_group.add_theme_constant_override("separation", 10)
 	crystal_pill.add_child(cry_group)
 
-	cry_group.add_child(UIIcons.make_icon_rect("crystal", 28, COL_GOLD))
+	cry_group.add_child(UIIcons.make_icon_rect("crystal", 36, COL_GOLD))
 
 	_menu_crystals_label = Label.new()
 	_menu_crystals_label.text = "0"
-	UIStyle.apply_display_font(_menu_crystals_label, 22, COL_GOLD, false)
+	UIStyle.apply_display_font(_menu_crystals_label, 30, COL_GOLD, false)
 	cry_group.add_child(_menu_crystals_label)
 
 	var top_spacer: Control = Control.new()
@@ -2388,8 +2407,8 @@ func _build_main_menu() -> void:
 
 	var gear_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	gear_btn.text = ""
-	gear_btn.custom_minimum_size = Vector2(64.0, 64.0)
-	gear_btn.setup_style(COL_CYAN, false, 20, 14, 12, 12, 10.0, 0.18, "settings", 28, "panel_topbar")
+	gear_btn.custom_minimum_size = Vector2(98.0, 98.0)
+	gear_btn.setup_style(COL_CYAN, false, 24, 16, 16, 16, 14.0, 0.24, "settings", 44, "panel_topbar")
 	_attach_button_juice(gear_btn)
 	gear_btn.pressed.connect(_open_settings_overlay)
 	_menu_settings_btn = gear_btn
@@ -2397,7 +2416,7 @@ func _build_main_menu() -> void:
 
 	# 2. Hero Title Block + Muted Best Wave Readout
 	var title_pad: Control = Control.new()
-	title_pad.custom_minimum_size = Vector2(0.0, 16.0)
+	title_pad.custom_minimum_size = Vector2(0.0, 8.0)
 	title_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(title_pad)
 
@@ -2410,7 +2429,7 @@ func _build_main_menu() -> void:
 	var main_title: Label = Label.new()
 	main_title.text = "ORBIT CORE"
 	main_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(main_title, 80, Color("#24F4FF"), true)
+	UIStyle.apply_display_font(main_title, 86, Color("#24F4FF"), true)
 	main_title.add_theme_color_override("font_outline_color", Color(0.015, 0.18, 0.30, 0.96))
 	main_title.add_theme_constant_override("outline_size", 10)
 	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.88, 1.0, 0.38))
@@ -2424,21 +2443,21 @@ func _build_main_menu() -> void:
 	title_box.add_child(title_rule_center)
 
 	var title_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
-	title_rule.custom_minimum_size = Vector2(400.0, 8.0)
+	title_rule.custom_minimum_size = Vector2(440.0, 8.0)
 	title_rule.setup(COL_CYAN, true)
 	title_rule_center.add_child(title_rule)
 
 	var subtitle: Label = Label.new()
 	subtitle.text = Localization.t("menu_subtitle")
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_body_font(subtitle, 22, UIStyle.COL_TEXT_SUB, true)
+	UIStyle.apply_body_font(subtitle, 25, UIStyle.COL_TEXT_SUB, true)
 	_menu_subtitle_label = subtitle
 	title_box.add_child(subtitle)
 
 	_menu_best_label = Label.new()
 	_menu_best_label.text = "Best: Wave 0"
 	_menu_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_body_font(_menu_best_label, 22, UIStyle.COL_TEXT_DIM, false)
+	UIStyle.apply_body_font(_menu_best_label, 25, UIStyle.COL_TEXT_DIM, false)
 	title_box.add_child(_menu_best_label)
 
 	# 3. Generous Open Center Stage for Enlarged Live Core & Orbiting Ship
@@ -2447,31 +2466,31 @@ func _build_main_menu() -> void:
 	center_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(center_spacer)
 
-	# 4. Single Dominant Hero PLAY CTA (Solid Bright Cyan + Subtle Breathing Pulse)
+	# 4. Single Dominant Hero PLAY CTA (Large Mobile Tap Target + Breathing Pulse)
 	var play_center: CenterContainer = CenterContainer.new()
 	layout.add_child(play_center)
 
 	var play_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	play_btn.text = "PLAY"
-	play_btn.custom_minimum_size = Vector2(560.0, 120.0)
-	play_btn.setup_style(COL_CYAN, true, 44, 28, 32, 16, 28.0, 0.56, "play", 34, "btn_cyan")
-	play_btn.add_theme_constant_override("h_separation", 16)
+	play_btn.custom_minimum_size = Vector2(760.0, 148.0)
+	play_btn.setup_style(COL_CYAN, true, 52, 28, 36, 18, 30.0, 0.58, "play", 42, "btn_cyan")
+	play_btn.add_theme_constant_override("h_separation", 18)
 	_attach_button_juice(play_btn)
 	play_btn.pressed.connect(_start_new_run)
 	_play_button = play_btn
 	play_center.add_child(_play_button)
 
-	# 5. Unified 3-Button Outline Bottom Navigation Row (Upgrades, Missions, Skins)
+	# 5. Unified 3-Button Tall Mobile Tile Navigation Row (Upgrades, Missions, Skins)
 	var nav_row: HBoxContainer = HBoxContainer.new()
 	nav_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	nav_row.add_theme_constant_override("separation", 16)
+	nav_row.add_theme_constant_override("separation", 18)
 	layout.add_child(nav_row)
 
 	var upgrades_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	upgrades_btn.text = "UPGRADES"
 	upgrades_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upgrades_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	upgrades_btn.setup_style(COL_CYAN, false, 20, 14, 16, 12, 10.0, 0.18, "upgrades", 24, "panel_topbar")
+	upgrades_btn.custom_minimum_size = Vector2(0.0, 136.0)
+	upgrades_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "upgrades", 44, "panel_topbar", true)
 	_attach_button_juice(upgrades_btn)
 	upgrades_btn.pressed.connect(_open_upgrades_sheet)
 	_menu_upgrades_btn = upgrades_btn
@@ -2482,8 +2501,8 @@ func _build_main_menu() -> void:
 	var missions_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	missions_btn.text = "MISSIONS"
 	missions_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	missions_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	missions_btn.setup_style(COL_CYAN, false, 20, 14, 16, 12, 10.0, 0.18, "trophy", 24, "panel_topbar")
+	missions_btn.custom_minimum_size = Vector2(0.0, 136.0)
+	missions_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "trophy", 44, "panel_topbar", true)
 	_attach_button_juice(missions_btn)
 	missions_btn.pressed.connect(_open_missions_overlay)
 	_menu_missions_btn = missions_btn
@@ -2494,8 +2513,8 @@ func _build_main_menu() -> void:
 	var skins_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	skins_btn.text = "SKINS"
 	skins_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	skins_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	skins_btn.setup_style(COL_CYAN, false, 20, 14, 16, 12, 10.0, 0.18, "core", 24, "panel_topbar")
+	skins_btn.custom_minimum_size = Vector2(0.0, 136.0)
+	skins_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "core", 44, "panel_topbar", true)
 	_attach_button_juice(skins_btn)
 	skins_btn.pressed.connect(_open_skins_overlay)
 	_menu_skins_btn = skins_btn
@@ -2504,7 +2523,7 @@ func _build_main_menu() -> void:
 	nav_row.add_child(_menu_skins_btn)
 
 	var bottom_pad_ctrl: Control = Control.new()
-	bottom_pad_ctrl.custom_minimum_size = Vector2(0.0, 16.0)
+	bottom_pad_ctrl.custom_minimum_size = Vector2(0.0, 10.0)
 	bottom_pad_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(bottom_pad_ctrl)
 
@@ -2526,27 +2545,27 @@ func _build_settings_overlay() -> void:
 
 	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	panel.name = "Content"
-	panel.custom_minimum_size = Vector2(680.0, 0.0)
+	panel.custom_minimum_size = Vector2(840.0, 0.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.configure_pixel("panel_popup_cyan", 40, 32, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.28), 24)
+	panel.configure_pixel("panel_popup_cyan", 42, 36, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.28), 24)
 	center.add_child(panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 16)
+	vb.add_theme_constant_override("separation", 18)
 	panel.add_child(vb)
 
 	var hdr_row: HBoxContainer = HBoxContainer.new()
 	hdr_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	hdr_row.add_theme_constant_override("separation", 12)
+	hdr_row.add_theme_constant_override("separation", 14)
 	vb.add_child(hdr_row)
 
-	hdr_row.add_child(UIIcons.make_icon_rect("settings", 32, COL_CYAN))
+	hdr_row.add_child(UIIcons.make_icon_rect("settings", 38, COL_CYAN))
 
 	var title: Label = Label.new()
 	title.text = Localization.t("settings_title")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(title, 34, COL_CYAN, true)
+	UIStyle.apply_display_font(title, 38, COL_CYAN, true)
 	_settings_title_label = title
 	hdr_row.add_child(title)
 
@@ -2556,8 +2575,8 @@ func _build_settings_overlay() -> void:
 
 	var sfx_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	sfx_btn.text = Localization.t("settings_sfx_on")
-	sfx_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	sfx_btn.setup_style(COL_CYAN, false, 22, 16, 20, 12, 12.0, 0.24, "sound_on", 26, "panel_topbar")
+	sfx_btn.custom_minimum_size = Vector2(0.0, 94.0)
+	sfx_btn.setup_style(COL_CYAN, false, 26, 16, 22, 14, 12.0, 0.24, "sound_on", 32, "panel_topbar")
 	_attach_button_juice(sfx_btn)
 	sfx_btn.pressed.connect(func() -> void:
 		SaveManager.set_sound_enabled(not SaveManager.sound_enabled)
@@ -2566,30 +2585,23 @@ func _build_settings_overlay() -> void:
 	_menu_sound_btn = sfx_btn
 	vb.add_child(_menu_sound_btn)
 
-	# Adaptive Synth Pulse + Haptics Row
-	var feel_row: HBoxContainer = HBoxContainer.new()
-	feel_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	feel_row.add_theme_constant_override("separation", 16)
-	vb.add_child(feel_row)
-
+	# Full-width Adaptive Synth Pulse & Haptics buttons (comfortable mobile targets)
 	var music_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	music_btn.text = Localization.t("settings_music_on")
-	music_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	music_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	music_btn.setup_style(COL_CYAN, false, 18, 14, 14, 10, 10.0, 0.20, "music", 22, "panel_topbar")
+	music_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	music_btn.setup_style(COL_CYAN, false, 24, 16, 20, 14, 10.0, 0.20, "music", 30, "panel_topbar")
 	_attach_button_juice(music_btn)
 	music_btn.pressed.connect(func() -> void:
 		SaveManager.set_music_enabled(not SaveManager.music_enabled)
 		AudioManager.play_ui_click()
 	)
 	_menu_music_btn = music_btn
-	feel_row.add_child(_menu_music_btn)
+	vb.add_child(_menu_music_btn)
 
 	var haptics_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	haptics_btn.text = Localization.t("settings_haptics_on")
-	haptics_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	haptics_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	haptics_btn.setup_style(COL_CYAN, false, 18, 14, 14, 10, 10.0, 0.20, "haptics", 22, "panel_topbar")
+	haptics_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	haptics_btn.setup_style(COL_CYAN, false, 24, 16, 20, 14, 10.0, 0.20, "haptics", 30, "panel_topbar")
 	_attach_button_juice(haptics_btn)
 	haptics_btn.pressed.connect(func() -> void:
 		SaveManager.set_haptics_enabled(not SaveManager.haptics_enabled)
@@ -2597,11 +2609,11 @@ func _build_settings_overlay() -> void:
 		AudioManager.vibrate(20, 0.5)
 	)
 	_menu_haptics_btn = haptics_btn
-	feel_row.add_child(_menu_haptics_btn)
+	vb.add_child(_menu_haptics_btn)
 
 	# Language Selector Row (ENGLISH / TÜRKÇE)
 	var lang_section: VBoxContainer = VBoxContainer.new()
-	lang_section.add_theme_constant_override("separation", 8)
+	lang_section.add_theme_constant_override("separation", 10)
 	vb.add_child(lang_section)
 
 	var lang_hdr: HBoxContainer = HBoxContainer.new()
@@ -2609,12 +2621,12 @@ func _build_settings_overlay() -> void:
 	lang_hdr.add_theme_constant_override("separation", 8)
 	lang_section.add_child(lang_hdr)
 
-	lang_hdr.add_child(UIIcons.make_icon_rect("language", 22, UIStyle.COL_TEXT_SUB))
+	lang_hdr.add_child(UIIcons.make_icon_rect("language", 26, UIStyle.COL_TEXT_SUB))
 
 	var lang_lbl: Label = Label.new()
 	lang_lbl.text = Localization.t("settings_language_label")
 	lang_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_label_font(lang_lbl, 18, UIStyle.COL_TEXT_SUB, true)
+	UIStyle.apply_label_font(lang_lbl, 21, UIStyle.COL_TEXT_SUB, true)
 	_settings_lang_label = lang_lbl
 	lang_hdr.add_child(lang_lbl)
 
@@ -2626,8 +2638,8 @@ func _build_settings_overlay() -> void:
 	var en_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	en_btn.text = "ENGLISH"
 	en_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	en_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	en_btn.setup_style(COL_CYAN, true, 20, 14, 16, 10, 14.0, 0.36, "", 0, "btn_cyan")
+	en_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	en_btn.setup_style(COL_CYAN, true, 25, 16, 18, 12, 14.0, 0.36, "", 0, "btn_cyan")
 	_attach_button_juice(en_btn)
 	en_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -2639,8 +2651,8 @@ func _build_settings_overlay() -> void:
 	var tr_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	tr_btn.text = "TÜRKÇE"
 	tr_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tr_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	tr_btn.setup_style(COL_CYAN, false, 20, 14, 16, 10, 8.0, 0.14, "", 0, "panel_topbar")
+	tr_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	tr_btn.setup_style(COL_CYAN, false, 25, 16, 18, 12, 8.0, 0.14, "", 0, "panel_topbar")
 	_attach_button_juice(tr_btn)
 	tr_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -2651,8 +2663,8 @@ func _build_settings_overlay() -> void:
 
 	var ads_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	ads_btn.text = Localization.t("settings_remove_ads")
-	ads_btn.custom_minimum_size = Vector2(0.0, 72.0)
-	ads_btn.setup_style(COL_GOLD, false, 22, 16, 20, 12, 14.0, 0.28, "no_ads", 26, "panel_topbar_gold")
+	ads_btn.custom_minimum_size = Vector2(0.0, 94.0)
+	ads_btn.setup_style(COL_GOLD, false, 26, 16, 22, 14, 14.0, 0.28, "no_ads", 32, "panel_topbar_gold")
 	_attach_button_juice(ads_btn)
 	ads_btn.pressed.connect(func() -> void:
 		AdManager.purchase_remove_ads()
@@ -2663,8 +2675,8 @@ func _build_settings_overlay() -> void:
 
 	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	close_btn.text = Localization.t("btn_close")
-	close_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	close_btn.setup_style(COL_CYAN, false, 22, 16, 20, 12, 10.0, 0.20, "", 0, "panel_topbar")
+	close_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	close_btn.setup_style(COL_CYAN, false, 26, 16, 22, 14, 10.0, 0.20, "", 0, "panel_topbar")
 	_attach_button_juice(close_btn)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -2827,8 +2839,8 @@ func _build_upgrades_sheet_overlay() -> void:
 
 		var buy_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		buy_btn.text = "25"
-		buy_btn.custom_minimum_size = Vector2(0.0, 56.0)
-		buy_btn.setup_style(accent, false, 22, 14, 16, 10, 14.0, 0.30, "crystal", 24)
+		buy_btn.custom_minimum_size = Vector2(0.0, 84.0)
+		buy_btn.setup_style(accent, false, 26, 14, 16, 12, 14.0, 0.30, "crystal", 28)
 		_attach_button_juice(buy_btn)
 		buy_btn.pressed.connect(func() -> void:
 			if SaveManager.buy_meta_upgrade(uid):
@@ -2852,8 +2864,8 @@ func _build_upgrades_sheet_overlay() -> void:
 
 	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	close_btn.text = Localization.t("btn_close")
-	close_btn.custom_minimum_size = Vector2(0.0, 64.0)
-	close_btn.setup_style(COL_CYAN, false, 22, 16, 20, 12, 12.0, 0.22, "", 0, "panel_topbar")
+	close_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	close_btn.setup_style(COL_CYAN, false, 26, 16, 22, 14, 12.0, 0.22, "", 0, "panel_topbar")
 	_attach_button_juice(close_btn)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -2983,8 +2995,8 @@ func _build_missions_overlay() -> void:
 
 	var streak_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	streak_btn.text = "COMPLETE ALL 3 (+80)"
-	streak_btn.custom_minimum_size = Vector2(0.0, 74.0)
-	streak_btn.setup_style(COL_GOLD, false, 22, 18, 22, 12, 16.0, 0.34, "chest", 26, "panel_topbar_gold")
+	streak_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	streak_btn.setup_style(COL_GOLD, false, 24, 18, 22, 14, 16.0, 0.34, "chest", 28, "panel_topbar_gold")
 	_attach_button_juice(streak_btn)
 	streak_btn.pressed.connect(_on_claim_daily_streak_pressed)
 	_missions_streak_btn = streak_btn
@@ -2992,8 +3004,8 @@ func _build_missions_overlay() -> void:
 
 	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	close_btn.text = Localization.t("btn_close")
-	close_btn.custom_minimum_size = Vector2(0.0, 68.0)
-	close_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 14.0, 0.24, "", 0, "panel_topbar")
+	close_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	close_btn.setup_style(COL_CYAN, false, 26, 18, 22, 14, 14.0, 0.24, "", 0, "panel_topbar")
 	_attach_button_juice(close_btn)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -3110,8 +3122,8 @@ func _rebuild_missions_content() -> void:
 			var claim_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 			claim_btn.text = Localization.tf("missions_claim_btn", [reward])
 			claim_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			claim_btn.custom_minimum_size = Vector2(0.0, 58.0)
-			claim_btn.setup_style(Color("#4DFF9E"), true, 19, 14, 16, 10, 14.0, 0.34, "crystal", 22, "btn_green")
+			claim_btn.custom_minimum_size = Vector2(0.0, 82.0)
+			claim_btn.setup_style(Color("#4DFF9E"), true, 23, 14, 16, 12, 14.0, 0.34, "crystal", 26, "btn_green")
 			_attach_button_juice(claim_btn)
 			claim_btn.pressed.connect(func() -> void:
 				var gained: int = SaveManager.claim_mission(mid, false)
@@ -3123,8 +3135,8 @@ func _rebuild_missions_content() -> void:
 			var dbl_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 			dbl_btn.text = Localization.tf("missions_claim_2x_free", [reward * 2]) if SaveManager.ads_removed else Localization.t("missions_claim_2x_ad")
 			dbl_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			dbl_btn.custom_minimum_size = Vector2(0.0, 58.0)
-			dbl_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 16.0, 0.42, "star", 22, "btn_gold")
+			dbl_btn.custom_minimum_size = Vector2(0.0, 82.0)
+			dbl_btn.setup_style(COL_GOLD, true, 23, 14, 16, 12, 16.0, 0.42, "star", 26, "btn_gold")
 			_attach_button_juice(dbl_btn)
 			dbl_btn.pressed.connect(func() -> void:
 				AudioManager.play_ui_click()
@@ -3151,16 +3163,16 @@ func _rebuild_missions_content() -> void:
 	if SaveManager.daily_streak_bonus_claimed:
 		_missions_streak_btn.text = Localization.t("missions_streak_claimed")
 		_missions_streak_btn.disabled = true
-		_missions_streak_btn.setup_style(COL_GOLD, false, 20, 16, 18, 12, 10.0, 0.20, "check", 24)
+		_missions_streak_btn.setup_style(COL_GOLD, false, 23, 16, 18, 12, 10.0, 0.20, "check", 26)
 		_missions_streak_btn.set_disabled_accent(COL_GOLD, COL_GOLD, "panel_topbar_gold")
 	elif SaveManager.can_claim_daily_streak_bonus():
 		_missions_streak_btn.text = Localization.tf("missions_streak_claim", [bonus_val])
 		_missions_streak_btn.disabled = false
-		_missions_streak_btn.setup_style(COL_GOLD, true, 22, 16, 18, 12, 20.0, 0.48, "chest", 26, "btn_gold")
+		_missions_streak_btn.setup_style(COL_GOLD, true, 25, 16, 18, 12, 20.0, 0.48, "chest", 28, "btn_gold")
 	else:
 		_missions_streak_btn.text = Localization.tf("missions_streak_locked", [bonus_val])
 		_missions_streak_btn.disabled = true
-		_missions_streak_btn.setup_style(COL_GOLD, false, 18, 16, 18, 12, 0.0, 0.0, "chest", 24, "btn_gray")
+		_missions_streak_btn.setup_style(COL_GOLD, false, 21, 16, 18, 12, 0.0, 0.0, "chest", 26, "btn_gray")
 
 
 func _on_claim_daily_streak_pressed() -> void:
@@ -3224,8 +3236,8 @@ func _build_weekly_mutator_card() -> void:
 		var claim_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		claim_btn.text = Localization.tf("weekly_claim_fmt", [reward])
 		claim_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		claim_btn.custom_minimum_size = Vector2(0.0, 56.0)
-		claim_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 18.0, 0.46, "chest", 22, "btn_gold")
+		claim_btn.custom_minimum_size = Vector2(0.0, 82.0)
+		claim_btn.setup_style(COL_GOLD, true, 23, 14, 16, 12, 18.0, 0.46, "chest", 26, "btn_gold")
 		_attach_button_juice(claim_btn)
 		claim_btn.pressed.connect(func() -> void:
 			var gained: int = SaveManager.claim_weekly_reward()
@@ -3237,15 +3249,15 @@ func _build_weekly_mutator_card() -> void:
 		var done_lbl: Label = Label.new()
 		done_lbl.text = Localization.t("weekly_claimed")
 		done_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UIStyle.apply_label_font(done_lbl, 18, Color("#4DFF9E"), true)
+		UIStyle.apply_label_font(done_lbl, 19, Color("#4DFF9E"), true)
 		btn_row.add_child(done_lbl)
 
 	if attempts > 0:
 		var play_w_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		play_w_btn.text = Localization.tf("weekly_play_fmt", [attempts, max_attempts])
 		play_w_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		play_w_btn.custom_minimum_size = Vector2(0.0, 56.0)
-		play_w_btn.setup_style(COL_CYAN, true, 19, 14, 16, 10, 14.0, 0.36, "play", 20, "btn_cyan")
+		play_w_btn.custom_minimum_size = Vector2(0.0, 82.0)
+		play_w_btn.setup_style(COL_CYAN, true, 23, 14, 16, 12, 14.0, 0.36, "play", 24, "btn_cyan")
 		_attach_button_juice(play_w_btn)
 		play_w_btn.pressed.connect(func() -> void:
 			if SaveManager.consume_weekly_attempt():
@@ -3256,8 +3268,8 @@ func _build_weekly_mutator_card() -> void:
 		var retry_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		retry_btn.text = Localization.t("weekly_retry_free") if SaveManager.ads_removed else Localization.t("weekly_retry_ad")
 		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		retry_btn.custom_minimum_size = Vector2(0.0, 56.0)
-		retry_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 14.0, 0.36, "restart", 20, "btn_gold")
+		retry_btn.custom_minimum_size = Vector2(0.0, 82.0)
+		retry_btn.setup_style(COL_GOLD, true, 23, 14, 16, 12, 14.0, 0.36, "restart", 24, "btn_gold")
 		_attach_button_juice(retry_btn)
 		retry_btn.pressed.connect(func() -> void:
 			AudioManager.play_ui_click()
@@ -3359,8 +3371,8 @@ func _build_skins_overlay() -> void:
 		var t_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		t_btn.text = Localization.tf("lv_single", [lv_idx])
 		t_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		t_btn.custom_minimum_size = Vector2(0.0, 50.0)
-		t_btn.setup_style(COL_CYAN, false, 18, 12, 10, 6, 12.0, 0.28, "", 0, "panel_topbar")
+		t_btn.custom_minimum_size = Vector2(0.0, 76.0)
+		t_btn.setup_style(COL_CYAN, false, 23, 14, 10, 8, 12.0, 0.28, "", 0, "panel_topbar")
 		_attach_button_juice(t_btn)
 		t_btn.pressed.connect(func() -> void:
 			AudioManager.play_ui_click()
@@ -3386,8 +3398,8 @@ func _build_skins_overlay() -> void:
 
 	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	close_btn.text = Localization.t("btn_close")
-	close_btn.custom_minimum_size = Vector2(0.0, 68.0)
-	close_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 14.0, 0.24, "", 0, "panel_topbar")
+	close_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	close_btn.setup_style(COL_CYAN, false, 26, 18, 22, 14, 14.0, 0.24, "", 0, "panel_topbar")
 	_attach_button_juice(close_btn)
 	close_btn.pressed.connect(func() -> void:
 		AudioManager.play_ui_click()
@@ -3419,9 +3431,9 @@ func _rebuild_skins_content() -> void:
 		var tb: UIStyle.GlowButton = _skins_tier_buttons[idx_t]
 		var is_sel: bool = lv_num == _skins_preview_tier
 		if is_sel:
-			tb.setup_style(COL_CYAN, true, 18, 12, 10, 6, 14.0, 0.42, "", 0, "btn_cyan")
+			tb.setup_style(COL_CYAN, true, 23, 14, 10, 8, 14.0, 0.42, "", 0, "btn_cyan")
 		else:
-			tb.setup_style(COL_CYAN, false, 18, 12, 10, 6, 8.0, 0.16, "", 0, "panel_topbar")
+			tb.setup_style(COL_CYAN, false, 23, 14, 10, 8, 8.0, 0.16, "", 0, "panel_topbar")
 
 	for idx: int in range(CoreSkinDatabase.SKIN_ORDER.size()):
 		var sid: String = CoreSkinDatabase.SKIN_ORDER[idx]
@@ -3487,8 +3499,8 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		var m_info: Dictionary = SaveManager.get_next_skin_mastery_info(skin_id)
 		var m_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 		m_btn.text = Localization.tf("mastery_claim_fmt", [int(m_info["reward"])])
-		m_btn.custom_minimum_size = Vector2(0.0, 46.0)
-		m_btn.setup_style(COL_GOLD, true, 14, 10, 10, 6, 12.0, 0.38, "star", 16, "btn_gold")
+		m_btn.custom_minimum_size = Vector2(0.0, 68.0)
+		m_btn.setup_style(COL_GOLD, true, 18, 12, 12, 8, 12.0, 0.38, "star", 20, "btn_gold")
 		_attach_button_juice(m_btn)
 		m_btn.pressed.connect(func() -> void:
 			var gained: int = SaveManager.claim_skin_mastery(skin_id)
@@ -3506,16 +3518,16 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		mastery_ctrl = m_prog
 
 	var btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
-	btn.custom_minimum_size = Vector2(210.0 if is_featured else 0.0, 54.0)
+	btn.custom_minimum_size = Vector2(240.0 if is_featured else 0.0, 80.0)
 	if equipped:
 		btn.text = Localization.t("skins_equipped")
 		btn.disabled = true
-		btn.setup_style(COL_GOLD, false, 18, 14, 14, 10, 12.0, 0.24, "check", 20)
+		btn.setup_style(COL_GOLD, false, 23, 14, 16, 12, 12.0, 0.24, "check", 24)
 		btn.set_disabled_accent(COL_GOLD, COL_GOLD, "panel_topbar_gold")
 	elif unlocked:
 		btn.text = Localization.t("skins_equip")
 		btn.disabled = false
-		btn.setup_style(accent, true, 19, 14, 16, 10, 14.0, 0.36, "core", 22)
+		btn.setup_style(accent, true, 24, 14, 16, 12, 14.0, 0.36, "core", 26)
 		_attach_button_juice(btn)
 		btn.pressed.connect(func() -> void:
 			if SaveManager.equip_skin(skin_id):
@@ -3524,7 +3536,7 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	elif affordable:
 		btn.text = Localization.tf("skins_unlock_fmt", [cost])
 		btn.disabled = false
-		btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 16.0, 0.42, "crystal", 22, "btn_gold")
+		btn.setup_style(COL_GOLD, true, 24, 14, 16, 12, 16.0, 0.42, "crystal", 26, "btn_gold")
 		_attach_button_juice(btn)
 		btn.pressed.connect(func() -> void:
 			if SaveManager.unlock_skin(skin_id):
@@ -3533,7 +3545,7 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	else:
 		btn.text = "%d" % cost
 		btn.disabled = true
-		btn.setup_style(accent, false, 19, 14, 14, 10, 0.0, 0.0, "crystal", 22, "btn_gray")
+		btn.setup_style(accent, false, 24, 14, 14, 12, 0.0, 0.0, "crystal", 26, "btn_gray")
 
 	if is_featured:
 		var row: HBoxContainer = HBoxContainer.new()
@@ -3643,8 +3655,8 @@ func _build_upgrade_overlay() -> void:
 
 	var reroll_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	reroll_btn.text = "REROLL (AD)"
-	reroll_btn.custom_minimum_size = Vector2(380.0, 78.0)
-	reroll_btn.setup_style(COL_GOLD, false, 24, 20, 26, 12, 16.0, 0.32, "reroll", 26)
+	reroll_btn.custom_minimum_size = Vector2(480.0, 94.0)
+	reroll_btn.setup_style(COL_GOLD, false, 28, 20, 26, 14, 16.0, 0.32, "reroll", 30)
 	_attach_button_juice(reroll_btn)
 	reroll_btn.pressed.connect(_on_reroll_pressed)
 	_reroll_button = reroll_btn
@@ -3662,7 +3674,7 @@ func _build_pause_overlay() -> void:
 
 	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	panel.name = "Content"
-	panel.custom_minimum_size = Vector2(700.0, 0.0)
+	panel.custom_minimum_size = Vector2(780.0, 0.0)
 	panel.configure_pixel("panel_popup_cyan", 48, 46, Color(0.0, 0.94, 1.0, 0.28), 26)
 	center.add_child(panel)
 
@@ -3701,8 +3713,8 @@ func _build_pause_overlay() -> void:
 	# Dominant Primary CTA: RESUME (Row 1 large cyan pixel button!)
 	var resume_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	resume_btn.text = Localization.t("pause_resume")
-	resume_btn.custom_minimum_size = Vector2(0.0, 96.0)
-	resume_btn.setup_style(COL_CYAN, true, 32, 22, 28, 16, 22.0, 0.50, "play", 30, "btn_cyan")
+	resume_btn.custom_minimum_size = Vector2(0.0, 112.0)
+	resume_btn.setup_style(COL_CYAN, true, 36, 22, 28, 16, 22.0, 0.50, "play", 34, "btn_cyan")
 	resume_btn.add_theme_constant_override("h_separation", 14)
 	_attach_button_juice(resume_btn)
 	resume_btn.pressed.connect(_close_pause_menu)
@@ -3712,8 +3724,8 @@ func _build_pause_overlay() -> void:
 	# Secondary Controls: SOUND & RESTART
 	var sound_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	sound_btn.text = Localization.t("pause_sound_on")
-	sound_btn.custom_minimum_size = Vector2(0.0, 74.0)
-	sound_btn.setup_style(COL_GOLD, false, 24, 18, 22, 12, 14.0, 0.24, "sound_on", 28, "panel_topbar_gold")
+	sound_btn.custom_minimum_size = Vector2(0.0, 94.0)
+	sound_btn.setup_style(COL_GOLD, false, 28, 18, 24, 14, 14.0, 0.24, "sound_on", 32, "panel_topbar_gold")
 	_attach_button_juice(sound_btn)
 	sound_btn.pressed.connect(func() -> void:
 		SaveManager.set_sound_enabled(not SaveManager.sound_enabled)
@@ -3724,8 +3736,8 @@ func _build_pause_overlay() -> void:
 
 	var restart_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	restart_btn.text = Localization.t("pause_restart")
-	restart_btn.custom_minimum_size = Vector2(0.0, 74.0)
-	restart_btn.setup_style(COL_PURPLE, false, 24, 18, 22, 12, 14.0, 0.24, "restart", 26, "btn_dark_purple")
+	restart_btn.custom_minimum_size = Vector2(0.0, 94.0)
+	restart_btn.setup_style(COL_PURPLE, false, 28, 18, 24, 14, 14.0, 0.24, "restart", 30, "btn_dark_purple")
 	_attach_button_juice(restart_btn)
 	restart_btn.pressed.connect(_start_new_run)
 	_pause_restart_btn = restart_btn
@@ -3739,8 +3751,8 @@ func _build_pause_overlay() -> void:
 	# Destructive Exit Action: MAIN MENU (Distinct Cautionary Crimson-Pink Pixel Frame)
 	var menu_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	menu_btn.text = Localization.t("pause_main_menu")
-	menu_btn.custom_minimum_size = Vector2(0.0, 68.0)
-	menu_btn.setup_style(UIStyle.COL_DANGER_SOFT, false, 22, 18, 22, 12, 12.0, 0.22, "home", 24, "panel_topbar_pink")
+	menu_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	menu_btn.setup_style(UIStyle.COL_DANGER_SOFT, false, 26, 18, 24, 14, 12.0, 0.22, "home", 28, "panel_topbar_pink")
 	menu_btn.set_custom_colors(Color("#FFA6BC"), UIStyle.COL_DANGER_SOFT)
 	_attach_button_juice(menu_btn)
 	menu_btn.pressed.connect(func() -> void:
@@ -3811,8 +3823,8 @@ func _build_revive_overlay() -> void:
 
 	var rev_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	rev_btn.text = Localization.t("revive_btn_ad")
-	rev_btn.custom_minimum_size = Vector2(0.0, 96.0)
-	rev_btn.setup_style(COL_CYAN, true, 32, 22, 28, 16, 22.0, 0.50, "heart_pulse", 34, "btn_cyan")
+	rev_btn.custom_minimum_size = Vector2(0.0, 112.0)
+	rev_btn.setup_style(COL_CYAN, true, 34, 22, 28, 16, 22.0, 0.50, "heart_pulse", 36, "btn_cyan")
 	_attach_button_juice(rev_btn)
 	rev_btn.pressed.connect(_on_revive_pressed)
 	_revive_btn = rev_btn
@@ -3820,8 +3832,8 @@ func _build_revive_overlay() -> void:
 
 	var skip_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	skip_btn.text = Localization.t("revive_skip")
-	skip_btn.custom_minimum_size = Vector2(0.0, 66.0)
-	skip_btn.setup_style(Color("#7C8FAD"), false, 22, 18, 22, 12, 8.0, 0.0, "", 24, "btn_gray")
+	skip_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	skip_btn.setup_style(Color("#7C8FAD"), false, 26, 18, 24, 14, 8.0, 0.0, "", 24, "btn_gray")
 	skip_btn.set_custom_colors(UIStyle.COL_TEXT_BRIGHT)
 	_attach_button_juice(skip_btn)
 	skip_btn.pressed.connect(_on_revive_skip_pressed)
@@ -3893,9 +3905,9 @@ func _build_gameover_overlay() -> void:
 
 	var cache_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	cache_btn.text = Localization.t("go_cache_ad")
-	cache_btn.custom_minimum_size = Vector2(0.0, 84.0)
+	cache_btn.custom_minimum_size = Vector2(0.0, 96.0)
 	cache_btn.visible = false
-	cache_btn.setup_style(COL_PURPLE, true, 24, 22, 24, 14, 18.0, 0.42, "chest", 28, "btn_purple")
+	cache_btn.setup_style(COL_PURPLE, true, 26, 22, 24, 14, 18.0, 0.42, "chest", 30, "btn_purple")
 	_attach_button_juice(cache_btn)
 	cache_btn.pressed.connect(_on_open_bonus_cache_pressed)
 	_go_cache_btn = cache_btn
@@ -3903,8 +3915,8 @@ func _build_gameover_overlay() -> void:
 
 	var dbl_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	dbl_btn.text = Localization.t("go_double_ad")
-	dbl_btn.custom_minimum_size = Vector2(0.0, 88.0)
-	dbl_btn.setup_style(COL_GOLD, true, 27, 22, 26, 14, 20.0, 0.46, "crystal", 30, "btn_gold")
+	dbl_btn.custom_minimum_size = Vector2(0.0, 100.0)
+	dbl_btn.setup_style(COL_GOLD, true, 28, 22, 26, 14, 20.0, 0.46, "crystal", 32, "btn_gold")
 	_attach_button_juice(dbl_btn)
 	dbl_btn.pressed.connect(_on_double_crystals_pressed)
 	_go_double_btn = dbl_btn
@@ -3912,8 +3924,8 @@ func _build_gameover_overlay() -> void:
 
 	var play_again_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	play_again_btn.text = Localization.t("go_play_again")
-	play_again_btn.custom_minimum_size = Vector2(0.0, 96.0)
-	play_again_btn.setup_style(COL_CYAN, true, 30, 22, 28, 16, 22.0, 0.48, "restart", 28, "btn_cyan")
+	play_again_btn.custom_minimum_size = Vector2(0.0, 112.0)
+	play_again_btn.setup_style(COL_CYAN, true, 34, 22, 28, 16, 22.0, 0.48, "restart", 32, "btn_cyan")
 	_attach_button_juice(play_again_btn)
 	play_again_btn.pressed.connect(func() -> void:
 		_run_post_game_transition(_start_new_run)
@@ -3923,8 +3935,8 @@ func _build_gameover_overlay() -> void:
 
 	var menu_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	menu_btn.text = Localization.t("go_main_menu")
-	menu_btn.custom_minimum_size = Vector2(0.0, 70.0)
-	menu_btn.setup_style(COL_CYAN, false, 22, 18, 22, 12, 12.0, 0.18, "home", 24, "panel_topbar")
+	menu_btn.custom_minimum_size = Vector2(0.0, 90.0)
+	menu_btn.setup_style(COL_CYAN, false, 26, 18, 24, 14, 12.0, 0.18, "home", 28, "panel_topbar")
 	_attach_button_juice(menu_btn)
 	menu_btn.pressed.connect(func() -> void:
 		_run_post_game_transition(_show_main_menu)

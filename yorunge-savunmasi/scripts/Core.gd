@@ -196,6 +196,11 @@ func set_aim_world_position(world_pos: Vector2) -> void:
 		target_angle = diff.angle()
 
 
+func set_aim_direction(dir: Vector2) -> void:
+	if dir.length_squared() > 0.01:
+		target_angle = dir.angle()
+
+
 func _on_core_damaged() -> void:
 	_damage_flash = 1.0
 
