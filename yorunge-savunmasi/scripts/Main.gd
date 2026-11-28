@@ -682,18 +682,26 @@ func _on_enemy_died(enemy: Enemy) -> void:
 	var od_gain: float = 35.0 if enemy.is_boss() else (9.5 if enemy.enemy_type == Enemy.EnemyType.TANK else 4.8)
 	GameManager.add_overdrive_charge(od_gain)
 
-	# Spawn splitter children on death
+	# Spawn splitter children on death (defer Area2D creation to avoid modifying physics state while flushing queries)
 	if enemy.enemy_type == Enemy.EnemyType.SPLITTER:
 		var base_dir: Vector2 = pos.normalized()
 		if base_dir == Vector2.ZERO:
 			base_dir = Vector2.RIGHT
+		var split_session_id: int = _run_session_id
+		var split_wave: int = enemy.wave_level
 		for side: float in [-1.0, 1.0]:
 			_wave_manager.register_extra_enemy()
 			var split_dir: Vector2 = base_dir.rotated(side * 1.15)
-			_spawn_enemy_instance(Enemy.EnemyType.MINI_SPLITTER, enemy.wave_level, pos + split_dir * 18.0, split_dir * 270.0)
+			_spawn_splitter_child_deferred.call_deferred(split_session_id, split_wave, pos + split_dir * 18.0, split_dir * 270.0)
 
 	# Drop glowing magnetic crystals
 	_spawn_crystals_for_enemy(enemy)
+
+
+func _spawn_splitter_child_deferred(session_id: int, wave: int, spawn_pos: Vector2, impulse: Vector2) -> void:
+	if session_id != _run_session_id or GameManager.state == GameManager.GameState.MENU or GameManager.state == GameManager.GameState.GAME_OVER:
+		return
+	_spawn_enemy_instance(Enemy.EnemyType.MINI_SPLITTER, wave, spawn_pos, impulse)
 
 
 func _spawn_crystals_for_enemy(enemy: Enemy) -> void:

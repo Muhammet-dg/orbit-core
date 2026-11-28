@@ -2,6 +2,9 @@ extends Node
 
 const SAMPLE_RATE: int = 22050
 const POOL_SIZE: int = 18
+const BASS_PATTERN_NORMAL: Array[float] = [1.0, 1.0, 1.122, 1.0]
+const BASS_PATTERN_BOSS: Array[float] = [1.0, 1.0, 1.189, 0.891]
+const ARP_PATTERN: Array[float] = [1.0, 1.189, 1.498, 1.335, 1.0, 1.498, 1.782, 1.498]
 
 var _players: Array[AudioStreamPlayer] = []
 var _streams: Dictionary = {}
@@ -98,12 +101,11 @@ func _update_adaptive_synth_pulse(delta: float) -> void:
 		return
 	_pulse_timer += eighth_sec
 
-	var bass_pattern: Array[float] = [1.0, 1.0, 1.189, 0.891] if _pulse_boss_mode else [1.0, 1.0, 1.122, 1.0]
-	var arp_pattern: Array[float] = [1.0, 1.189, 1.498, 1.335, 1.0, 1.498, 1.782, 1.498]
+	var bass_pattern: Array[float] = BASS_PATTERN_BOSS if _pulse_boss_mode else BASS_PATTERN_NORMAL
 
 	# Deep retro-synth bass pulse on quarter beats (steps 0, 2, 4, 6)
 	if (_pulse_step % 2) == 0 and _streams.has("synth_bass"):
-		var bar_idx: int = int(_pulse_step / 4) % bass_pattern.size()
+		var bar_idx: int = (_pulse_step >> 2) % bass_pattern.size()
 		_pulse_player.stream = _streams["synth_bass"] as AudioStreamWAV
 		_pulse_player.pitch_scale = bass_pattern[bar_idx]
 		_pulse_player.volume_db = -14.5 if (_pulse_boss_mode or GameManager.overdrive_active) else -17.5
@@ -111,7 +113,7 @@ func _update_adaptive_synth_pulse(delta: float) -> void:
 	# Subtle off-beat neon synth arpeggio from Wave 3+ or Boss/Overdrive
 	elif (GameManager.current_wave >= 3 or _pulse_boss_mode or GameManager.overdrive_active) and _streams.has("synth_arp"):
 		_arp_player.stream = _streams["synth_arp"] as AudioStreamWAV
-		_arp_player.pitch_scale = arp_pattern[_pulse_step % arp_pattern.size()] * (1.12 if GameManager.overdrive_active else 1.0)
+		_arp_player.pitch_scale = ARP_PATTERN[_pulse_step % ARP_PATTERN.size()] * (1.12 if GameManager.overdrive_active else 1.0)
 		_arp_player.volume_db = -19.5 if (_pulse_boss_mode or GameManager.overdrive_active) else -22.5
 		_arp_player.play()
 
