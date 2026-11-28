@@ -27,6 +27,11 @@ const MAX_SHIP_TIER: int = 5
 const MAX_CORE_TIER: int = 3
 const SHIP_WORLD_HEIGHTS: Array[float] = [66.0, 74.0, 82.0, 92.0, 102.0]
 const CORE_WORLD_SIZES: Array[float] = [108.0, 120.0, 132.0]
+const MASTERY_MILESTONES: Array[Dictionary] = [
+	{"tier": 1, "kills": 100, "reward": 75},
+	{"tier": 2, "kills": 350, "reward": 150},
+	{"tier": 3, "kills": 800, "reward": 300},
+]
 
 static var _ship_tex_cache: Dictionary = {}
 static var _core_tex_cache: Dictionary = {}

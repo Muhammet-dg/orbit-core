@@ -276,3 +276,19 @@ static func roll_cards(count: int, acquired: Dictionary, exclude_ids: Array[Stri
 		available.remove_at(selected_idx)
 
 	return chosen
+
+
+static func roll_starter_card(acquired: Dictionary) -> Dictionary:
+	var pool: Array[Dictionary] = []
+	for item: Dictionary in UPGRADES:
+		var rarity: int = int(item["rarity"])
+		if rarity != Rarity.COMMON and rarity != Rarity.RARE:
+			continue
+		var uid: String = str(item["id"])
+		if int(acquired.get(uid, 0)) >= int(item["max_stacks"]):
+			continue
+		pool.append(item)
+	if pool.is_empty():
+		return {}
+	pool.shuffle()
+	return pool[0]

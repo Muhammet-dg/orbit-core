@@ -93,6 +93,18 @@ const _SVG_DEFS: Dictionary = {
 		<line x1="3.8" y1="9.2" x2="20.2" y2="9.2" stroke="#FFFFFF" stroke-width="1.7"/>
 		<line x1="3.8" y1="14.8" x2="20.2" y2="14.8" stroke="#FFFFFF" stroke-width="1.7"/>
 	</svg>""",
+
+	"music": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<path d="M9 17.5V6.5l10-2v11" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter"/>
+		<circle cx="6.8" cy="17.8" r="2.6" fill="#FFFFFF" fill-opacity="0.28" stroke="#FFFFFF" stroke-width="2"/>
+		<circle cx="16.8" cy="15.8" r="2.6" fill="#FFFFFF" fill-opacity="0.28" stroke="#FFFFFF" stroke-width="2"/>
+	</svg>""",
+
+	"haptics": """<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
+		<rect x="8" y="4.5" width="8" height="15" rx="1.5" fill="#FFFFFF" fill-opacity="0.18" stroke="#FFFFFF" stroke-width="2.1"/>
+		<polyline points="4.8,8.5 3,12 4.8,15.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="square"/>
+		<polyline points="19.2,8.5 21,12 19.2,15.5" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="square"/>
+	</svg>""",
 }
 
 static var _svg_cache: Dictionary = {}

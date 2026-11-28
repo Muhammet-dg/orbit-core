@@ -9,6 +9,14 @@ var _last_play_ms: Dictionary = {}
 var _crystal_combo_count: int = 0
 var _last_crystal_ms: int = 0
 var _next_player_idx: int = 0
+var _last_haptic_ms: int = 0
+
+# Adaptive procedural retro-synth pulse layer
+var _pulse_player: AudioStreamPlayer
+var _arp_player: AudioStreamPlayer
+var _pulse_timer: float = 0.0
+var _pulse_step: int = 0
+var _pulse_boss_mode: bool = false
 
 
 func _ready() -> void:
@@ -17,12 +25,24 @@ func _ready() -> void:
 	_synthesize_all_sounds()
 
 
+func _process(delta: float) -> void:
+	_update_adaptive_synth_pulse(delta)
+
+
 func _build_player_pool() -> void:
 	for i: int in range(POOL_SIZE):
 		var player: AudioStreamPlayer = AudioStreamPlayer.new()
 		player.bus = &"Master"
 		add_child(player)
 		_players.append(player)
+
+	_pulse_player = AudioStreamPlayer.new()
+	_pulse_player.bus = &"Master"
+	add_child(_pulse_player)
+
+	_arp_player = AudioStreamPlayer.new()
+	_arp_player.bus = &"Master"
+	add_child(_arp_player)
 
 
 func _synthesize_all_sounds() -> void:
@@ -44,6 +64,58 @@ func _synthesize_all_sounds() -> void:
 	_streams["beam_tick"] = _synth_beam_tick()
 	_streams["comet_spawn"] = _synth_comet_spawn()
 	_streams["evolution"] = _synth_evolution()
+	_streams["synth_bass"] = _synth_bass_pulse()
+	_streams["synth_arp"] = _synth_arp_blip()
+
+
+func set_boss_pulse_active(active: bool) -> void:
+	_pulse_boss_mode = active
+
+
+func vibrate(duration_ms: int, amplitude: float = -1.0) -> void:
+	if not SaveManager.haptics_enabled:
+		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _last_haptic_ms < 40:
+		return
+	_last_haptic_ms = now_ms
+	Input.vibrate_handheld(maxi(8, duration_ms), amplitude)
+
+
+func _update_adaptive_synth_pulse(delta: float) -> void:
+	if not SaveManager.music_enabled or GameManager.state != GameManager.GameState.PLAYING or get_tree().paused:
+		_pulse_timer = 0.0
+		return
+
+	var wave_f: float = float(maxi(1, GameManager.current_wave))
+	var bpm: float = clampf(102.0 + (wave_f - 1.0) * 3.5, 102.0, 128.0)
+	if _pulse_boss_mode or GameManager.overdrive_active:
+		bpm = 138.0
+	var eighth_sec: float = 30.0 / bpm
+
+	_pulse_timer -= delta
+	if _pulse_timer > 0.0:
+		return
+	_pulse_timer += eighth_sec
+
+	var bass_pattern: Array[float] = [1.0, 1.0, 1.189, 0.891] if _pulse_boss_mode else [1.0, 1.0, 1.122, 1.0]
+	var arp_pattern: Array[float] = [1.0, 1.189, 1.498, 1.335, 1.0, 1.498, 1.782, 1.498]
+
+	# Deep retro-synth bass pulse on quarter beats (steps 0, 2, 4, 6)
+	if (_pulse_step % 2) == 0 and _streams.has("synth_bass"):
+		var bar_idx: int = int(_pulse_step / 4) % bass_pattern.size()
+		_pulse_player.stream = _streams["synth_bass"] as AudioStreamWAV
+		_pulse_player.pitch_scale = bass_pattern[bar_idx]
+		_pulse_player.volume_db = -14.5 if (_pulse_boss_mode or GameManager.overdrive_active) else -17.5
+		_pulse_player.play()
+	# Subtle off-beat neon synth arpeggio from Wave 3+ or Boss/Overdrive
+	elif (GameManager.current_wave >= 3 or _pulse_boss_mode or GameManager.overdrive_active) and _streams.has("synth_arp"):
+		_arp_player.stream = _streams["synth_arp"] as AudioStreamWAV
+		_arp_player.pitch_scale = arp_pattern[_pulse_step % arp_pattern.size()] * (1.12 if GameManager.overdrive_active else 1.0)
+		_arp_player.volume_db = -19.5 if (_pulse_boss_mode or GameManager.overdrive_active) else -22.5
+		_arp_player.play()
+
+	_pulse_step = (_pulse_step + 1) % 16
 
 
 func play_sfx(sound_name: String, volume_db: float = -4.0, pitch_min: float = 0.94, pitch_max: float = 1.06, min_interval_ms: int = 30) -> void:
@@ -75,11 +147,13 @@ func play_hit() -> void:
 
 func play_crit() -> void:
 	play_sfx("crit", -5.5, 0.97, 1.07, 45)
+	vibrate(14, 0.35)
 
 
 func play_explosion(is_boss: bool = false) -> void:
 	if is_boss:
 		play_sfx("boss_explosion", -1.5, 0.95, 1.02, 0)
+		vibrate(75, 1.0)
 	else:
 		play_sfx("explosion", -6.5, 0.84, 1.16, 45)
 
@@ -118,6 +192,7 @@ func play_boss_warning() -> void:
 
 func play_core_hit() -> void:
 	play_sfx("core_hit", -2.5, 0.92, 1.04, 90)
+	vibrate(45, 0.85)
 
 
 func play_frost_nova() -> void:
@@ -126,6 +201,7 @@ func play_frost_nova() -> void:
 
 func play_revive() -> void:
 	play_sfx("revive", -2.5, 1.0, 1.0, 0)
+	vibrate(40, 0.70)
 
 
 func play_ui_click() -> void:
@@ -138,6 +214,7 @@ func play_upgrade_buy() -> void:
 
 func play_overdrive() -> void:
 	play_sfx("overdrive", -2.0, 0.98, 1.02, 0)
+	vibrate(35, 0.75)
 
 
 func play_beam_tick() -> void:
@@ -486,4 +563,37 @@ func _synth_evolution() -> AudioStreamWAV:
 				var f: float = notes[n_idx]
 				sum += (sin(TAU * f * local_t) * 0.65 + sin(TAU * f * 2.0 * local_t) * 0.25) * env * 0.28
 		samples[i] = clampf(sum, -1.0, 1.0)
+	return _samples_to_wav(samples)
+
+
+func _synth_bass_pulse() -> AudioStreamWAV:
+	var duration: float = 0.24
+	var count: int = int(duration * float(SAMPLE_RATE))
+	var samples: PackedFloat32Array = PackedFloat32Array()
+	samples.resize(count)
+	var phase: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var progress: float = float(i) / float(count)
+		var freq: float = lerpf(82.41, 55.0, minf(1.0, progress * 3.5))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = minf(1.0, t / 0.008) * exp(-t * 11.5)
+		var sub: float = sin(phase) * 0.72 + sin(phase * 2.0) * 0.24
+		samples[i] = tanh(sub * 1.4) * env * 0.72
+	return _samples_to_wav(samples)
+
+
+func _synth_arp_blip() -> AudioStreamWAV:
+	var duration: float = 0.12
+	var count: int = int(duration * float(SAMPLE_RATE))
+	var samples: PackedFloat32Array = PackedFloat32Array()
+	samples.resize(count)
+	var phase: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(SAMPLE_RATE)
+		var freq: float = 220.0
+		phase += TAU * freq / float(SAMPLE_RATE)
+		var env: float = minf(1.0, t / 0.005) * exp(-t * 22.0)
+		var tri: float = (2.0 / PI) * asin(sin(phase))
+		samples[i] = (sin(phase) * 0.55 + tri * 0.45) * env * 0.52
 	return _samples_to_wav(samples)

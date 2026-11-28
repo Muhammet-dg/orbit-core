@@ -54,12 +54,15 @@ var _menu_subtitle_label: Label
 var _menu_best_label: Label
 var _menu_settings_btn: UIStyle.GlowButton
 var _menu_sound_btn: Button
+var _menu_music_btn: Button
+var _menu_haptics_btn: Button
 var _menu_remove_ads_btn: Button
 var _menu_upgrades_btn: UIStyle.GlowButton
 var _menu_upgrades_dot: Panel
 var _menu_missions_btn: UIStyle.GlowButton
 var _menu_missions_dot: Panel
 var _menu_skins_btn: UIStyle.GlowButton
+var _menu_skins_dot: Panel
 var _play_button: Button
 var _play_pulse_tween: Tween
 var _meta_cards: Dictionary = {}
@@ -99,7 +102,10 @@ var _hud_hp_label: Label
 var _hud_boss_box: PanelContainer
 var _hud_boss_title_label: Label
 var _hud_boss_bar: ProgressBar
+var _hud_weekly_badge: PanelContainer
+var _hud_weekly_label: Label
 var _hud_upgrades_bar: HFlowContainer
+var _starter_drop_btn: UIStyle.GlowButton
 var _overdrive_btn: Button
 var _boss_overdrive_ad_btn: Button
 var _overdrive_active_box: PanelContainer
@@ -152,6 +158,7 @@ var _go_menu_btn: UIStyle.GlowButton
 
 var _missions_overlay: Control
 var _missions_title_label: Label
+var _missions_weekly_box: VBoxContainer
 var _missions_list_box: VBoxContainer
 var _missions_streak_label: Label
 var _missions_streak_btn: UIStyle.GlowButton
@@ -241,6 +248,8 @@ func _connect_signals() -> void:
 	SaveManager.settings_changed.connect(_refresh_settings_ui)
 	SaveManager.missions_updated.connect(_on_missions_updated)
 	SaveManager.skin_changed.connect(_on_skin_changed)
+	SaveManager.mastery_updated.connect(_on_mastery_updated)
+	SaveManager.weekly_updated.connect(_on_weekly_updated)
 
 
 func _process(delta: float) -> void:
@@ -253,6 +262,11 @@ func _process(delta: float) -> void:
 			if hp_ratio < 0.28 and hp_ratio > 0.0:
 				low_hp_pulse = (0.28 - hp_ratio) * 1.4 * (0.6 + 0.4 * sin(Time.get_ticks_msec() * 0.008))
 		_vignette_mat.set_shader_parameter("intensity", clampf(maxf(_danger_flash, low_hp_pulse), 0.0, 1.0))
+
+	if _starter_drop_btn != null:
+		var show_sd: bool = GameManager.can_use_starter_drop()
+		if _starter_drop_btn.visible != show_sd:
+			_starter_drop_btn.visible = show_sd
 
 	# Revive 5-second countdown (paused cleanly while Mock Ad is showing)
 	if _revive_active and GameManager.state == GameManager.GameState.REVIVE_PROMPT and not AdManager.is_ad_showing():
@@ -331,6 +345,7 @@ func _clear_world_entities() -> void:
 			child.queue_free()
 	_effects.reset_effects()
 	_boss_active = false
+	AudioManager.set_boss_pulse_active(false)
 	_hud_boss_box.visible = false
 	if _boss_banner_tween != null and _boss_banner_tween.is_valid():
 		_boss_banner_tween.kill()
@@ -430,15 +445,17 @@ func _show_main_menu() -> void:
 	_menu_root.visible = true
 
 	SaveManager.ensure_daily_missions_current()
+	SaveManager.ensure_weekly_challenge_current()
 	SaveManager.save_data()
 	_refresh_menu_stats()
 	_refresh_missions_badge()
+	_refresh_skins_badge()
 	_refresh_settings_ui()
 	_animate_menu_entrance()
 	_start_play_button_pulse()
 
 
-func _start_new_run() -> void:
+func _start_new_run(weekly_mode: bool = false) -> void:
 	AudioManager.play_ui_click()
 	_stop_play_button_pulse()
 	_run_session_id += 1
@@ -465,14 +482,23 @@ func _start_new_run() -> void:
 	_hud_root.visible = true
 	_hud_crystal_display = 0
 
-	GameManager.start_new_run()
+	GameManager.start_new_run(weekly_mode)
+	if _hud_weekly_badge != null:
+		_hud_weekly_badge.visible = weekly_mode
+		if weekly_mode and _hud_weekly_label != null:
+			var mid: String = str(GameManager.active_mutator.get("id", ""))
+			_hud_weekly_label.text = Localization.tf("weekly_hud_badge", [WeeklyMutatorDatabase.get_mutator_title(mid)])
 	if _hud_hp_bar is UIStyle.NeonBar:
 		(_hud_hp_bar as UIStyle.NeonBar).snap_trail_to_value()
 	_core.reset_for_run()
 	_refresh_active_upgrades_strip()
 	_refresh_overdrive_ui()
 	_wave_manager.start_wave(GameManager.current_wave)
-	_show_wave_banner(Localization.tf("hud_wave_fmt", [1]), COL_CYAN)
+	if weekly_mode:
+		var mut_id: String = str(GameManager.active_mutator.get("id", ""))
+		_show_wave_banner(WeeklyMutatorDatabase.get_mutator_title(mut_id), COL_GOLD)
+	else:
+		_show_wave_banner(Localization.tf("hud_wave_fmt", [1]), COL_CYAN)
 
 
 func _on_core_projectile_fired(pos: Vector2, dir: Vector2, damage: float, is_crit: bool, pierce: int, ricochet: int, weapon_style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER) -> void:
@@ -587,6 +613,7 @@ func _spawn_enemy_instance(enemy_type: Enemy.EnemyType, wave: int, spawn_pos: Ve
 		enemy.boss_minion_requested.connect(_on_boss_minion_requested)
 		enemy.armor_shattered.connect(_on_boss_armor_shattered)
 		_boss_active = true
+		AudioManager.set_boss_pulse_active(true)
 		_hud_boss_box.visible = true
 		_hud_boss_bar.value = 100.0
 		_refresh_overdrive_ui()
@@ -625,6 +652,7 @@ func _on_enemy_died(enemy: Enemy) -> void:
 
 	if enemy.is_boss():
 		_boss_active = false
+		AudioManager.set_boss_pulse_active(false)
 		_hud_boss_box.visible = false
 		_refresh_overdrive_ui()
 		AudioManager.play_explosion(true)
@@ -876,6 +904,23 @@ func _on_skin_changed(_skin_id: String) -> void:
 		_rebuild_skins_content()
 
 
+func _on_mastery_updated(_skin_id: String) -> void:
+	_refresh_skins_badge()
+	if _skins_overlay != null and _skins_overlay.visible:
+		_rebuild_skins_content()
+
+
+func _on_weekly_updated() -> void:
+	_refresh_missions_badge()
+	if _missions_overlay != null and _missions_overlay.visible:
+		_rebuild_missions_content()
+
+
+func _refresh_skins_badge() -> void:
+	if _menu_skins_dot != null:
+		_menu_skins_dot.visible = SaveManager.get_claimable_mastery_count() > 0
+
+
 func _on_ship_tier_changed(new_tier: int) -> void:
 	if new_tier <= 1 or GameManager.state == GameManager.GameState.MENU:
 		return
@@ -1113,6 +1158,18 @@ func _refresh_settings_ui() -> void:
 		if _pause_sound_btn is UIStyle.GlowButton:
 			(_pause_sound_btn as UIStyle.GlowButton).setup_style(COL_GOLD if sfx_on else Color("#6C7D9C"), false, 24, 18, 22, 12, 14.0, 0.24 if sfx_on else 0.0, sfx_icon, 28, "panel_topbar_gold" if sfx_on else "btn_gray")
 
+	var music_on: bool = SaveManager.music_enabled
+	if _menu_music_btn != null:
+		_menu_music_btn.text = Localization.t("settings_music_on") if music_on else Localization.t("settings_music_off")
+		if _menu_music_btn is UIStyle.GlowButton:
+			(_menu_music_btn as UIStyle.GlowButton).setup_style(COL_CYAN if music_on else Color("#6C7D9C"), false, 18, 14, 14, 10, 10.0, 0.20 if music_on else 0.0, "music", 22, "panel_topbar" if music_on else "btn_gray")
+
+	var haptics_on: bool = SaveManager.haptics_enabled
+	if _menu_haptics_btn != null:
+		_menu_haptics_btn.text = Localization.t("settings_haptics_on") if haptics_on else Localization.t("settings_haptics_off")
+		if _menu_haptics_btn is UIStyle.GlowButton:
+			(_menu_haptics_btn as UIStyle.GlowButton).setup_style(COL_CYAN if haptics_on else Color("#6C7D9C"), false, 18, 14, 14, 10, 10.0, 0.20 if haptics_on else 0.0, "haptics", 22, "panel_topbar" if haptics_on else "btn_gray")
+
 	var is_tr: bool = SaveManager.language == Localization.LANG_TR
 	if _settings_lang_en_btn != null:
 		_settings_lang_en_btn.setup_style(COL_CYAN, not is_tr, 20, 14, 16, 10, 14.0 if not is_tr else 8.0, 0.36 if not is_tr else 0.14, "", 0, "btn_cyan" if not is_tr else "panel_topbar")
@@ -1204,6 +1261,9 @@ func _refresh_overdrive_ui() -> void:
 	_boss_overdrive_ad_btn.visible = show_boss_ad
 	if show_boss_ad:
 		_boss_overdrive_ad_btn.text = Localization.t("hud_boss_od_free") if SaveManager.ads_removed else Localization.t("hud_boss_od_ad")
+	if _starter_drop_btn != null:
+		_starter_drop_btn.visible = GameManager.can_use_starter_drop()
+		_starter_drop_btn.text = Localization.t("starter_drop_free") if SaveManager.ads_removed else Localization.t("starter_drop_ad")
 
 	if ready:
 		_start_overdrive_btn_pulse()
@@ -1242,6 +1302,21 @@ func _on_boss_overdrive_ad_pressed() -> void:
 	AudioManager.play_ui_click()
 	AdManager.show_rewarded("instant_overdrive", func() -> void:
 		GameManager.grant_instant_boss_overdrive()
+	)
+
+
+func _on_starter_drop_pressed() -> void:
+	if _death_sequence_running or not GameManager.can_use_starter_drop():
+		return
+	AudioManager.play_ui_click()
+	AdManager.show_rewarded("starter_drop", func() -> void:
+		var card: Dictionary = GameManager.claim_starter_drop()
+		if not card.is_empty():
+			AudioManager.play_evolution()
+			_effects.spawn_shockwave(Vector2.ZERO, 48.0, 520.0, COL_GOLD, 0.50, 9.0, 0.12)
+			var card_title: String = UpgradeDatabase.get_upgrade_title(card)
+			_show_wave_banner(Localization.tf("starter_drop_banner", [card_title]), COL_GOLD)
+		_refresh_overdrive_ui()
 	)
 
 
@@ -1397,7 +1472,7 @@ func _select_upgrade(upgrade_id: String) -> void:
 		_effects.spawn_shockwave(Vector2.ZERO, 40.0, 720.0, COL_MAGENTA, 0.60, 12.0, 0.14)
 		_effects.spawn_shockwave(Vector2.ZERO, 20.0, 520.0, COL_CYAN, 0.48, 8.0)
 		_show_wave_banner(Localization.t("banner_evolution"), COL_GOLD)
-	elif (GameManager.current_wave % 5) != 0:
+	elif not GameManager.is_boss_wave(GameManager.current_wave):
 		_show_wave_banner(Localization.tf("hud_wave_fmt", [GameManager.current_wave]), COL_CYAN)
 
 
@@ -1972,6 +2047,24 @@ func _build_hud() -> void:
 	pause_btn.pressed.connect(_open_pause_menu)
 	top_row.add_child(pause_btn)
 
+	# Weekly Mutator Active Badge (hidden during normal runs)
+	var weekly_center: CenterContainer = CenterContainer.new()
+	weekly_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stack.add_child(weekly_center)
+
+	_hud_weekly_badge = PanelContainer.new()
+	_hud_weekly_badge.visible = false
+	_hud_weekly_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_weekly_badge.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hud_weekly_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 18, 6))
+	weekly_center.add_child(_hud_weekly_badge)
+
+	_hud_weekly_label = Label.new()
+	_hud_weekly_label.text = ""
+	_hud_weekly_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_label_font(_hud_weekly_label, 17, COL_GOLD, true)
+	_hud_weekly_badge.add_child(_hud_weekly_label)
+
 	# Boss HP Bar (hidden until Boss spawns)
 	var boss_glass: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	boss_glass.visible = false
@@ -2022,10 +2115,20 @@ func _build_hud() -> void:
 	bottom_v.add_theme_constant_override("separation", 16)
 	_hud_bottom_margin.add_child(bottom_v)
 
-	# Overdrive Action Controls (Ready Button / Boss AD Button / Active Drain Bar)
+	# Overdrive Action Controls (Ready Button / Boss AD Button / Starter Drop AD / Active Drain Bar)
 	var od_center: CenterContainer = CenterContainer.new()
 	od_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom_v.add_child(od_center)
+
+	var sd_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	sd_btn.text = Localization.t("starter_drop_ad")
+	sd_btn.custom_minimum_size = Vector2(520.0, 72.0)
+	sd_btn.visible = false
+	sd_btn.setup_style(COL_GOLD, true, 22, 18, 22, 10, 18.0, 0.42, "star", 26, "btn_gold")
+	_attach_button_juice(sd_btn)
+	sd_btn.pressed.connect(_on_starter_drop_pressed)
+	_starter_drop_btn = sd_btn
+	od_center.add_child(_starter_drop_btn)
 
 	var od_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	od_btn.text = "OVERDRIVE"
@@ -2388,6 +2491,8 @@ func _build_main_menu() -> void:
 	_attach_button_juice(skins_btn)
 	skins_btn.pressed.connect(_open_skins_overlay)
 	_menu_skins_btn = skins_btn
+	_menu_skins_dot = _make_notification_dot()
+	_menu_skins_btn.add_child(_menu_skins_dot)
 	nav_row.add_child(_menu_skins_btn)
 
 	var bottom_pad_ctrl: Control = Control.new()
@@ -2452,6 +2557,39 @@ func _build_settings_overlay() -> void:
 	)
 	_menu_sound_btn = sfx_btn
 	vb.add_child(_menu_sound_btn)
+
+	# Adaptive Synth Pulse + Haptics Row
+	var feel_row: HBoxContainer = HBoxContainer.new()
+	feel_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	feel_row.add_theme_constant_override("separation", 16)
+	vb.add_child(feel_row)
+
+	var music_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	music_btn.text = Localization.t("settings_music_on")
+	music_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	music_btn.custom_minimum_size = Vector2(0.0, 64.0)
+	music_btn.setup_style(COL_CYAN, false, 18, 14, 14, 10, 10.0, 0.20, "music", 22, "panel_topbar")
+	_attach_button_juice(music_btn)
+	music_btn.pressed.connect(func() -> void:
+		SaveManager.set_music_enabled(not SaveManager.music_enabled)
+		AudioManager.play_ui_click()
+	)
+	_menu_music_btn = music_btn
+	feel_row.add_child(_menu_music_btn)
+
+	var haptics_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	haptics_btn.text = Localization.t("settings_haptics_on")
+	haptics_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	haptics_btn.custom_minimum_size = Vector2(0.0, 64.0)
+	haptics_btn.setup_style(COL_CYAN, false, 18, 14, 14, 10, 10.0, 0.20, "haptics", 22, "panel_topbar")
+	_attach_button_juice(haptics_btn)
+	haptics_btn.pressed.connect(func() -> void:
+		SaveManager.set_haptics_enabled(not SaveManager.haptics_enabled)
+		AudioManager.play_ui_click()
+		AudioManager.vibrate(20, 0.5)
+	)
+	_menu_haptics_btn = haptics_btn
+	feel_row.add_child(_menu_haptics_btn)
 
 	# Language Selector Row (ENGLISH / TÜRKÇE)
 	var lang_section: VBoxContainer = VBoxContainer.new()
@@ -2823,6 +2961,10 @@ func _build_missions_overlay() -> void:
 	rule.setup(COL_GOLD, true)
 	vb.add_child(rule)
 
+	_missions_weekly_box = VBoxContainer.new()
+	_missions_weekly_box.add_theme_constant_override("separation", 10)
+	vb.add_child(_missions_weekly_box)
+
 	_missions_list_box = VBoxContainer.new()
 	_missions_list_box.add_theme_constant_override("separation", 14)
 	vb.add_child(_missions_list_box)
@@ -2856,6 +2998,7 @@ func _build_missions_overlay() -> void:
 func _open_missions_overlay() -> void:
 	AudioManager.play_ui_click()
 	SaveManager.ensure_daily_missions_current()
+	SaveManager.ensure_weekly_challenge_current()
 	_rebuild_missions_content()
 	_show_overlay(_missions_overlay)
 
@@ -2863,6 +3006,10 @@ func _open_missions_overlay() -> void:
 func _rebuild_missions_content() -> void:
 	if _missions_list_box == null:
 		return
+	if _missions_weekly_box != null:
+		for w_child: Node in _missions_weekly_box.get_children():
+			w_child.queue_free()
+		_build_weekly_mutator_card()
 	for child: Node in _missions_list_box.get_children():
 		child.queue_free()
 
@@ -3012,6 +3159,106 @@ func _on_claim_daily_streak_pressed() -> void:
 	var reward: int = SaveManager.claim_daily_streak_bonus()
 	if reward > 0:
 		AudioManager.play_evolution()
+
+
+func _build_weekly_mutator_card() -> void:
+	var mut: Dictionary = SaveManager.get_current_weekly_mutator()
+	var mid: String = str(mut["id"])
+	var accent: Color = mut["accent"] as Color
+	var target_w: int = int(mut["target_wave"])
+	var reward: int = int(mut["reward"])
+	var best_w: int = SaveManager.weekly_best_wave
+	var attempts: int = SaveManager.weekly_attempts_left
+	var max_attempts: int = WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS
+	var can_claim: bool = SaveManager.can_claim_weekly_reward()
+	var claimed: bool = SaveManager.weekly_reward_claimed
+
+	var card: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	var card_key: String = "card_gold" if can_claim else ("card_purple" if accent == COL_PURPLE else ("card_pink" if accent == COL_MAGENTA else "card_cyan"))
+	card.configure_pixel(card_key, 24, 18, Color(accent.r, accent.g, accent.b, 0.28), 16)
+	_missions_weekly_box.add_child(card)
+
+	var cv: VBoxContainer = VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 8)
+	card.add_child(cv)
+
+	var top_r: HBoxContainer = HBoxContainer.new()
+	top_r.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_r.add_theme_constant_override("separation", 10)
+	cv.add_child(top_r)
+
+	top_r.add_child(UIIcons.make_icon_rect("bolt", 26, accent))
+
+	var badge_lbl: Label = Label.new()
+	badge_lbl.text = "%s  •  %s" % [Localization.t("weekly_badge"), WeeklyMutatorDatabase.get_mutator_title(mid)]
+	badge_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_display_font(badge_lbl, 20, COL_GOLD if can_claim else accent.lightened(0.15), true)
+	top_r.add_child(badge_lbl)
+
+	var rew_lbl: Label = Label.new()
+	rew_lbl.text = "+%d" % reward
+	UIStyle.apply_display_font(rew_lbl, 20, COL_GOLD, false)
+	top_r.add_child(rew_lbl)
+	top_r.add_child(UIIcons.make_icon_rect("crystal", 22, COL_GOLD))
+
+	var desc_lbl: Label = Label.new()
+	desc_lbl.text = "%s  |  %s" % [WeeklyMutatorDatabase.get_mutator_desc(mid), Localization.tf("weekly_goal_fmt", [target_w, best_w])]
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIStyle.apply_body_font(desc_lbl, 17, UIStyle.COL_TEXT_SUB, true)
+	cv.add_child(desc_lbl)
+
+	var btn_row: HBoxContainer = HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_END
+	btn_row.add_theme_constant_override("separation", 12)
+	cv.add_child(btn_row)
+
+	if can_claim:
+		var claim_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		claim_btn.text = Localization.tf("weekly_claim_fmt", [reward])
+		claim_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		claim_btn.custom_minimum_size = Vector2(0.0, 56.0)
+		claim_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 18.0, 0.46, "chest", 22, "btn_gold")
+		_attach_button_juice(claim_btn)
+		claim_btn.pressed.connect(func() -> void:
+			var gained: int = SaveManager.claim_weekly_reward()
+			if gained > 0:
+				AudioManager.play_evolution()
+		)
+		btn_row.add_child(claim_btn)
+	elif claimed:
+		var done_lbl: Label = Label.new()
+		done_lbl.text = Localization.t("weekly_claimed")
+		done_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UIStyle.apply_label_font(done_lbl, 18, Color("#4DFF9E"), true)
+		btn_row.add_child(done_lbl)
+
+	if attempts > 0:
+		var play_w_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		play_w_btn.text = Localization.tf("weekly_play_fmt", [attempts, max_attempts])
+		play_w_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		play_w_btn.custom_minimum_size = Vector2(0.0, 56.0)
+		play_w_btn.setup_style(COL_CYAN, true, 19, 14, 16, 10, 14.0, 0.36, "play", 20, "btn_cyan")
+		_attach_button_juice(play_w_btn)
+		play_w_btn.pressed.connect(func() -> void:
+			if SaveManager.consume_weekly_attempt():
+				_start_new_run(true)
+		)
+		btn_row.add_child(play_w_btn)
+	else:
+		var retry_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		retry_btn.text = Localization.t("weekly_retry_free") if SaveManager.ads_removed else Localization.t("weekly_retry_ad")
+		retry_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		retry_btn.custom_minimum_size = Vector2(0.0, 56.0)
+		retry_btn.setup_style(COL_GOLD, true, 19, 14, 16, 10, 14.0, 0.36, "restart", 20, "btn_gold")
+		_attach_button_juice(retry_btn)
+		retry_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			AdManager.show_rewarded("weekly_attempt", func() -> void:
+				SaveManager.grant_extra_weekly_attempt()
+				AudioManager.play_upgrade_buy()
+			)
+		)
+		btn_row.add_child(retry_btn)
 
 
 func _build_skins_overlay() -> void:
@@ -3221,6 +3468,35 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 	pas_lbl.text = Localization.tf("skins_core_fmt", [passive_name])
 	UIStyle.apply_body_font(pas_lbl, 15 if not is_featured else 17, UIStyle.COL_TEXT_SUB if lit else UIStyle.COL_TEXT_DIM, true)
 
+	# Class Mastery Milestone Progress / Claim Control
+	var mastery_ctrl: Control = null
+	if SaveManager.is_skin_mastered(skin_id):
+		var m_done: Label = Label.new()
+		m_done.text = Localization.t("mastery_maxed")
+		UIStyle.apply_label_font(m_done, 13 if not is_featured else 15, COL_GOLD, true)
+		mastery_ctrl = m_done
+	elif SaveManager.can_claim_skin_mastery(skin_id):
+		var m_info: Dictionary = SaveManager.get_next_skin_mastery_info(skin_id)
+		var m_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		m_btn.text = Localization.tf("mastery_claim_fmt", [int(m_info["reward"])])
+		m_btn.custom_minimum_size = Vector2(0.0, 46.0)
+		m_btn.setup_style(COL_GOLD, true, 14, 10, 10, 6, 12.0, 0.38, "star", 16, "btn_gold")
+		_attach_button_juice(m_btn)
+		m_btn.pressed.connect(func() -> void:
+			var gained: int = SaveManager.claim_skin_mastery(skin_id)
+			if gained > 0:
+				AudioManager.play_evolution()
+		)
+		mastery_ctrl = m_btn
+	else:
+		var m_info: Dictionary = SaveManager.get_next_skin_mastery_info(skin_id)
+		var romans: Array[String] = ["I", "II", "III"]
+		var r_idx: int = clampi(int(m_info["tier"]) - 1, 0, romans.size() - 1)
+		var m_prog: Label = Label.new()
+		m_prog.text = Localization.tf("mastery_progress_fmt", [romans[r_idx], SaveManager.get_skin_mastery_kills(skin_id), int(m_info["kills"])])
+		UIStyle.apply_body_font(m_prog, 13 if not is_featured else 15, COL_GOLD.darkened(0.12) if unlocked else UIStyle.COL_TEXT_DIM, true)
+		mastery_ctrl = m_prog
+
 	var btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	btn.custom_minimum_size = Vector2(210.0 if is_featured else 0.0, 54.0)
 	if equipped:
@@ -3266,11 +3542,13 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		info_v.add_child(name_lbl)
 		info_v.add_child(weap_lbl)
 		info_v.add_child(pas_lbl)
+		if mastery_ctrl != null:
+			info_v.add_child(mastery_ctrl)
 
 		row.add_child(btn)
 	else:
 		var tv: VBoxContainer = VBoxContainer.new()
-		tv.add_theme_constant_override("separation", 12)
+		tv.add_theme_constant_override("separation", 10)
 		tile.add_child(tv)
 
 		var hdr: HBoxContainer = HBoxContainer.new()
@@ -3282,11 +3560,13 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		var info_v: VBoxContainer = VBoxContainer.new()
 		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info_v.alignment = BoxContainer.ALIGNMENT_CENTER
-		info_v.add_theme_constant_override("separation", 4)
+		info_v.add_theme_constant_override("separation", 3)
 		hdr.add_child(info_v)
 		info_v.add_child(name_lbl)
 		info_v.add_child(weap_lbl)
 		info_v.add_child(pas_lbl)
+		if mastery_ctrl != null:
+			info_v.add_child(mastery_ctrl)
 
 		tv.add_child(btn)
 

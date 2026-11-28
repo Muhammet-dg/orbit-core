@@ -45,7 +45,7 @@ func start_wave(wave: int) -> void:
 	_clear_delay_timer = -1.0
 	_active = true
 
-	var is_boss_wave: bool = (_wave_number % 5) == 0
+	var is_boss_wave: bool = GameManager.is_boss_wave(_wave_number)
 	var target_duration: float = clampf(14.5 + float(_wave_number) * 0.75, 14.5, 22.5)
 	_spawn_interval = target_duration / maxf(1.0, float(_spawn_queue.size()))
 	_spawn_timer = 0.45
@@ -149,7 +149,7 @@ func _update_progress() -> void:
 
 func _build_wave_queue(wave: int) -> Array[int]:
 	var queue: Array[int] = []
-	var is_boss_wave: bool = (wave % 5) == 0
+	var is_boss_wave: bool = GameManager.is_boss_wave(wave)
 
 	if wave == 1:
 		for _i: int in range(14):

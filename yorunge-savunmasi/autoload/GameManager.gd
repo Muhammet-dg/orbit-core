@@ -92,12 +92,20 @@ var score_multiplier: float = 1.0
 var ship_tier: int = 1
 var aegis_shield_charges: int = 0
 
+# Weekly Mutator & Starter Drop AD state
+var is_weekly_run: bool = false
+var active_mutator: Dictionary = {}
+var starter_drop_used: bool = false
+var starter_drop_time_left: float = 0.0
+
 
 func _process(delta: float) -> void:
 	if state != GameState.PLAYING:
 		return
 	if invuln_timer > 0.0:
 		invuln_timer = maxf(0.0, invuln_timer - delta)
+	if starter_drop_time_left > 0.0:
+		starter_drop_time_left = maxf(0.0, starter_drop_time_left - delta)
 	if overdrive_active:
 		overdrive_time_left = maxf(0.0, overdrive_time_left - delta)
 		var t_ratio: float = clampf(overdrive_time_left / OVERDRIVE_DURATION, 0.0, 1.0)
@@ -108,7 +116,7 @@ func _process(delta: float) -> void:
 			overdrive_ended.emit()
 
 
-func start_new_run() -> void:
+func start_new_run(weekly_mode: bool = false) -> void:
 	current_wave = 1
 	score = 0
 	run_crystals = 0
@@ -139,22 +147,30 @@ func start_new_run() -> void:
 	ship_tier = 1
 	aegis_shield_charges = 1 if get_active_core_passive() == CoreSkinDatabase.CorePassive.AEGIS_SHIELD else 0
 
+	is_weekly_run = weekly_mode
+	active_mutator = SaveManager.get_current_weekly_mutator() if weekly_mode else {}
+	starter_drop_used = false
+	starter_drop_time_left = 10.0 if not weekly_mode else 0.0
+
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.record_mission_progress("wave", current_wave, true)
 
 	damage_mult = SaveManager.get_meta_damage_multiplier()
 	fire_rate_mult = SaveManager.get_meta_fire_rate_multiplier()
 	max_hp = BASE_MAX_HP + SaveManager.get_meta_max_hp_bonus()
+	if is_weekly_run:
+		damage_mult *= float(active_mutator.get("damage_mult", 1.0))
+		max_hp = maxf(25.0, round(max_hp * float(active_mutator.get("hp_mult", 1.0))))
 	current_hp = max_hp
 	projectile_count = 1
 	ricochet_count = 0
 	pierce_count = 0
 	orbital_drone_count = 0
 	frost_nova_level = 0
-	crit_chance = 0.05
+	crit_chance = minf(0.85, 0.05 + (float(active_mutator.get("crit_bonus", 0.0)) if is_weekly_run else 0.0))
 	crit_multiplier = 1.75
 	magnet_range = BASE_MAGNET_RANGE
-	crystal_value_mult = SaveManager.get_meta_crystal_multiplier()
+	crystal_value_mult = SaveManager.get_meta_crystal_multiplier() * (float(active_mutator.get("crystal_mult", 1.0)) if is_weekly_run else 1.0)
 
 	set_state(GameState.PLAYING)
 	wave_changed.emit(current_wave)
@@ -181,6 +197,38 @@ func get_effective_magnet_range() -> float:
 	if get_active_core_passive() == CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
 		return magnet_range * 1.35
 	return magnet_range
+
+
+func get_mutator_enemy_speed_mult() -> float:
+	if is_weekly_run:
+		return float(active_mutator.get("enemy_speed_mult", 1.0))
+	return 1.0
+
+
+func get_mutator_boss_interval() -> int:
+	if is_weekly_run:
+		return maxi(2, int(active_mutator.get("boss_interval", 5)))
+	return 5
+
+
+func is_boss_wave(wave: int) -> bool:
+	var interval: int = get_mutator_boss_interval()
+	return wave > 0 and (wave % interval) == 0
+
+
+func can_use_starter_drop() -> bool:
+	return state == GameState.PLAYING and not is_weekly_run and current_wave == 1 and not starter_drop_used and starter_drop_time_left > 0.0 and not overdrive_active and not is_overdrive_ready()
+
+
+func claim_starter_drop() -> Dictionary:
+	if starter_drop_used:
+		return {}
+	starter_drop_used = true
+	starter_drop_time_left = 0.0
+	var card: Dictionary = UpgradeDatabase.roll_starter_card(acquired_upgrades)
+	if not card.is_empty():
+		apply_upgrade(str(card["id"]))
+	return card
 
 
 func get_in_run_ship_tier() -> int:
@@ -253,6 +301,7 @@ func register_enemy_kill(base_score: int) -> int:
 
 	SaveManager.record_mission_progress("kills", 1)
 	SaveManager.record_mission_progress("streak", no_hit_kill_streak, true)
+	SaveManager.record_skin_kill(SaveManager.equipped_skin, 1)
 
 	if tiered_up:
 		AudioManager.play_sfx("card_select", -5.0, 1.12, 1.24, 0)
@@ -300,7 +349,7 @@ func activate_overdrive() -> bool:
 
 
 func can_use_boss_overdrive_ad() -> bool:
-	return (current_wave % 5) == 0 and boss_overdrive_ad_used_wave != current_wave and not overdrive_active and not is_overdrive_ready()
+	return is_boss_wave(current_wave) and boss_overdrive_ad_used_wave != current_wave and not overdrive_active and not is_overdrive_ready()
 
 
 func grant_instant_boss_overdrive() -> void:
@@ -343,6 +392,7 @@ func damage_core(amount: float) -> void:
 		aegis_shield_changed.emit(aegis_shield_charges)
 		aegis_shield_broken.emit()
 		AudioManager.play_frost_nova()
+		AudioManager.vibrate(28, 0.65)
 		request_shake(12.0, 0.22)
 		return
 	current_hp = maxf(0.0, current_hp - amount)
@@ -383,8 +433,11 @@ func finish_run() -> void:
 	runs_since_interstitial += 1
 	base_run_crystals = run_crystals
 	is_new_best_wave = SaveManager.record_run_result(current_wave, score)
+	if is_weekly_run:
+		SaveManager.record_weekly_wave(current_wave)
 	if run_crystals > 0:
 		SaveManager.add_crystals(run_crystals)
+	SaveManager.save_data()
 	set_state(GameState.GAME_OVER)
 
 
@@ -408,6 +461,9 @@ func double_run_crystals() -> void:
 func advance_wave() -> void:
 	current_wave += 1
 	reroll_used_this_wave = false
+	starter_drop_time_left = 0.0
+	if is_weekly_run:
+		SaveManager.record_weekly_wave(current_wave)
 	if get_active_core_passive() == CoreSkinDatabase.CorePassive.AEGIS_SHIELD:
 		aegis_shield_charges = 1
 		aegis_shield_changed.emit(aegis_shield_charges)

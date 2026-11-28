@@ -730,6 +730,16 @@ func _draw() -> void:
 	draw_arc(Vector2.ZERO, orbit_r, 0.0, TAU, 72, Color(orbit_col.r, orbit_col.g, orbit_col.b, 0.14), 10.0, true)
 	draw_arc(Vector2.ZERO, orbit_r, 0.0, TAU, 72, orbit_col, 2.2, true)
 
+	# Class Mastery Tier 3 Cosmetic Starlight Aura Ring
+	if SaveManager.is_skin_mastered(SaveManager.equipped_skin):
+		var m_r: float = orbit_r + 12.0
+		var m_col: Color = Color(1.65, 1.35, 0.55, 0.65)
+		for m_idx: int in range(4):
+			var ma: float = -_time * 0.9 + float(m_idx) * (PI * 0.5)
+			draw_arc(Vector2.ZERO, m_r, ma, ma + 0.52, 12, Color(m_col.r, m_col.g, m_col.b, 0.42), 2.4, true)
+			var spark_p: Vector2 = Vector2(cos(ma + 0.26), sin(ma + 0.26)) * m_r
+			draw_circle(spark_p, 3.0, Color(1.0, 0.96, 0.80, 0.90))
+
 	for t_idx: int in range(6):
 		var a: float = _time * (1.8 if GameManager.overdrive_active else 0.35) + float(t_idx) * (TAU / 6.0)
 		draw_arc(Vector2.ZERO, orbit_r, a, a + 0.14, 6, Color(orbit_col.r, orbit_col.g, orbit_col.b, 0.85), 3.4, true)

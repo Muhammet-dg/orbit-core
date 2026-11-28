@@ -66,7 +66,7 @@ func setup(type: EnemyType, wave: int, spawn_pos: Vector2, initial_impulse: Vect
 	_scale_pop = 0.2
 
 	var hp_scale: float = 1.0 + float(wave_level - 1) * 0.26 + pow(maxf(0.0, float(wave_level - 1)), 1.32) * 0.045
-	var spd_scale: float = minf(1.62, 1.0 + float(wave_level - 1) * 0.032)
+	var spd_scale: float = minf(1.62, 1.0 + float(wave_level - 1) * 0.032) * GameManager.get_mutator_enemy_speed_mult()
 
 	match enemy_type:
 		EnemyType.SWARM:

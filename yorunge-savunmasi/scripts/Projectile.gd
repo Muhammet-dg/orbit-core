@@ -29,6 +29,7 @@ var _destroyed: bool = false
 var _hit_target_ids: Array[int] = []
 var _trail: Array[Vector2] = []
 var _color: Color = Color(0.0, 1.45, 1.65, 1.0)
+var _mastered_trail: bool = false
 
 # Void Glaive boomerang state
 var _glaive_returning: bool = false
@@ -51,6 +52,7 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 	ricochet_left = ricochet
 	weapon_style = style
 	is_prismatic = GameManager.has_prism_lance
+	_mastered_trail = SaveManager.is_skin_mastered(SaveManager.equipped_skin)
 
 	# Configure per-weapon physics & feel
 	_speed = SPEED
@@ -300,6 +302,8 @@ func _draw_pulse_laser() -> void:
 			var p2: Vector2 = to_local(_trail[i + 1])
 			var t: float = 1.0 - (float(i) / float(_trail.size()))
 			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.58), core_w * 1.45 * t, true)
+			if _mastered_trail:
+				draw_line(p1, p2, Color(1.65, 1.38, 0.55, t * 0.42), core_w * 0.65 * t, true)
 
 	draw_line(Vector2(-core_len * 0.7, 0.0), Vector2(core_len * 0.6, 0.0), Color(_color.r, _color.g, _color.b, 0.34), core_w * 3.1, true)
 	draw_line(Vector2(-core_len * 0.55, 0.0), Vector2(core_len * 0.55, 0.0), _color, core_w * 1.35, true)

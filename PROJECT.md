@@ -99,6 +99,7 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `scripts/WaveManager.gd` — Dalga başına düşman kuyruğunu, zorluk ölçeklemesini, ekran dışı doğuş noktalarını, 5. dalga Boss uyarılarını ve dalga bitişini yönetir.
 - `scripts/UpgradeDatabase.gd` — 10 koşu içi roguelite yükseltme kartı + 3 Sinerji Evrim kartının veri tablosunu, nadirlik renklerini ve ağırlıklı rastgele kart çekme (`roll_cards`) algoritmasını içerir.
 - `scripts/DailyMissionDatabase.gd` — Yerel takvim tarihine (`YYYY-MM-DD`) göre deterministik 3 günlük görev üreten ve ardışık gün serisi bonusunu hesaplayan veri modülüdür.
+- `scripts/WeeklyMutatorDatabase.gd` — Yerel takvim haftasına göre otomatik dönen 4 Haftalık Meydan Okuma kural değiştiricisini (`Turbo Orbit`, `Boss Rush`, `Glass Cannon`, `Hyper Crit`) tanımlar.
 - `scripts/CoreSkinDatabase.gd` — 5 açılabilir kozmetik neon çekirdek/taret/mermi temasını (`Neon Cyan`, `Solar Flare`, `Void Plasma`, `Emerald Pulse`, `Cyber Gold`) ve canlı önizleme bileşenini (`SkinPreview`) tanımlar.
 - `scripts/UpgradeIcon.gd` — Her yükseltme kartı ve alt HUD rozeti için yeteneğe özel prosedürel vektörel neon ikon çizen `Control` sınıfıdır.
 - `scripts/EffectsManager.gd` — Prosedürel elmas dokulu `CPUParticles2D` patlamalarını, şok halkalarını, kamera sarsıntısını ve gerçek zamanlı (`Time.get_ticks_usec`) güvenli mikro hitstop'u yönetir.

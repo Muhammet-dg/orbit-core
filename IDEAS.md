@@ -36,16 +36,16 @@
 
 ---
 
-## 2026-11-28 — Yeni Öneriler
+## 2026-11-28 — Uygulanan Özellikler
 
-### 7. Haftalık Meydan Okuma & Kural Değiştiriciler (Weekly Mutator Mode)
+### 7. ~~Haftalık Meydan Okuma & Kural Değiştiriciler (Weekly Mutator Mode)~~ ✅ UYGULANDI (2026-11-28)
 - **Kategori:** Tekrar Oynanabilirlik (Replayability) & Tutundurma
-- **Özet:** Ana menüye her hafta yerel takvim haftasına göre otomatik değişen tek bir özel oyun modu eklenir (ör. *"Turbo Yörünge: 2x Düşman Hızı, 2x Kristal"*, *"Boss Akını: Her 2 Dalgada Boss"* veya *"Cam Top: %50 Can, +%60 Hasar"*). Haftalık dalga hedefine ulaşan oyuncular yüksek tek seferlik kristal ödülü kazanır; hak bittiğinde opsiyonel ödüllü reklamla ek deneme açılabilir.
+- **Özet:** `WeeklyMutatorDatabase.gd` ile her hafta yerel takvime göre otomatik değişen 4 kural değiştirici mod (*Turbo Yörünge*, *Boss Akını*, *Cam Top*, *Hiper Kritik*) eklendi. Görevler modalı üzerinden haftalık 3 ücretsiz deneme (bitince opsiyonel `+1 HAK (REKLAM)`) ile oynanır ve hedef dalgaya ulaşan oyuncuya yüksek kristal ödülü verir.
 
-### 8. Mobil Dokunsal Titreşim & Dinamik Synth Ritim Katmanı (Haptics + Adaptive Audio)
+### 8. ~~Mobil Dokunsal Titreşim & Dinamik Synth Ritim Katmanı (Haptics + Adaptive Audio)~~ ✅ UYGULANDI (2026-11-28)
 - **Kategori:** Oynanış Hissi (Juice) & Mobil Kalite
-- **Özet:** Android cihazlarda `Input.vibrate_handheld()` ile kritik vuruş, Aegis kalkan kırılması, çekirdek darbesi ve Boss patlamalarına şiddetine göre kısa dokunsal titreşim (Ayarlar'da aç/kapa seçeneğiyle) eklenir. Eş zamanlı olarak `AudioManager` içine dalga yoğunluğu ve Boss savaşına göre katmanlanan hafif prosedürel retro-synth bas nabzı eklenerek mobil oyun hissi güçlendirilir.
+- **Özet:** `AudioManager.gd` içine Android/mobil için `Input.vibrate_handheld()` dokunsal titreşimler (kritik vuruş, Aegis kalkan kırılması, çekirdek hasarı, Overdrive ve Boss patlamaları) ve dalga/Boss yoğunluğuna göre temposu yükselen prosedürel retro-synth bas/arpej ritim katmanı eklendi; Ayarlar'da ayrı `RİTİM MÜZİK` ve `TİTREŞİM` anahtarlarıyla yönetilir.
 
-### 9. Koşu Başlangıcı Destek Kartı (Starter Drop AD) & Sınıf Ustalık Kilometre Taşları
+### 9. ~~Koşu Başlangıcı Destek Kartı (Starter Drop AD) & Sınıf Ustalık Kilometre Taşları~~ ✅ UYGULANDI (2026-11-28)
 - **Kategori:** Monetization & Uzun Vadeli İlerleme
-- **Özet:** Yeni koşuya girerken Dalga 1 başlamadan önce opsiyonel *"BAŞLANGIÇ DESTEĞİ (REKLAM)"* ile rastgele 1 Yaygın/Nadir yükseltme kartıyla hızlı başlangıç seçeneği sunulur. Ayrıca her sınıf (`Neon Cyan`–`Cyber Gold`) için düşman/dalga ustalık kilometre taşları takip edilerek tamamlandığında kalıcı kristal ödülü ve özel kozmetik mermi/yörünge parıltısı açılır.
+- **Özet:** Normal koşularda Dalga 1'in ilk 10 saniyesinde ekran altında tek dokunuşla açılabilen `BAŞLANGIÇ KARTI (REKLAM)` (rastgele 1 Yaygın/Nadir kart) eklendi. Ayrıca 5 sınıfın her biri için 3 kademeli Ustalık Kilometre Taşı (`100` / `350` / `800` yok etme) takip edilerek Kostümler penceresinden kristal ödülleri ve 3. kademede kozmetik **Usta Aurası + Altın İz** açılır.

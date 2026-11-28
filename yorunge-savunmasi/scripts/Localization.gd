@@ -25,6 +25,10 @@ const STRINGS: Dictionary = {
 		"settings_title": "SETTINGS",
 		"settings_sfx_on": "SFX: ON",
 		"settings_sfx_off": "SFX: OFF",
+		"settings_music_on": "SYNTH PULSE: ON",
+		"settings_music_off": "SYNTH PULSE: OFF",
+		"settings_haptics_on": "HAPTICS: ON",
+		"settings_haptics_off": "HAPTICS: OFF",
 		"settings_language_label": "LANGUAGE",
 		"settings_remove_ads": "REMOVE ADS",
 		"settings_no_ads": "NO ADS",
@@ -188,8 +192,38 @@ const STRINGS: Dictionary = {
 		"ad_place_double_crystals": "2X CRYSTALS",
 		"ad_place_instant_overdrive": "INSTANT OVERDRIVE",
 		"ad_place_daily_mission_2x": "2X DAILY REWARD",
+		"ad_place_weekly_attempt": "WEEKLY RETRY",
+		"ad_place_starter_drop": "STARTER DROP",
 		"ad_simulating": "Simulating AdMob response...",
 		"ad_ready": "REWARD READY!",
+
+		# Weekly Mutator Challenge
+		"weekly_badge": "WEEKLY CHALLENGE",
+		"weekly_turbo_orbit_title": "TURBO ORBIT",
+		"weekly_turbo_orbit_desc": "1.65x Enemy Speed  •  2x Crystals",
+		"weekly_boss_rush_title": "BOSS RUSH",
+		"weekly_boss_rush_desc": "Boss Every 2 Waves  •  1.5x Crystals",
+		"weekly_glass_cannon_title": "GLASS CANNON",
+		"weekly_glass_cannon_desc": "50% Core HP  •  +65% Damage",
+		"weekly_hyper_crit_title": "HYPER CRIT",
+		"weekly_hyper_crit_desc": "+55% Crit Chance  •  Faster Foes",
+		"weekly_goal_fmt": "GOAL: WAVE %d  •  BEST: %d",
+		"weekly_play_fmt": "PLAY (%d/%d)",
+		"weekly_retry_ad": "+1 TRY (AD)",
+		"weekly_retry_free": "+1 TRY",
+		"weekly_claim_fmt": "CLAIM +%d",
+		"weekly_claimed": "WEEKLY CLEARED",
+		"weekly_hud_badge": "WEEKLY  •  %s",
+
+		# Starter Drop AD
+		"starter_drop_ad": "STARTER CARD (AD)",
+		"starter_drop_free": "FREE STARTER CARD",
+		"starter_drop_banner": "★ STARTER DROP: %s! ★",
+
+		# Class Mastery Milestones
+		"mastery_progress_fmt": "MASTERY %s  •  %d/%d",
+		"mastery_claim_fmt": "MASTERY +%d",
+		"mastery_maxed": "★ MASTERED AURA",
 	},
 
 	LANG_TR: {
@@ -205,6 +239,10 @@ const STRINGS: Dictionary = {
 		"settings_title": "AYARLAR",
 		"settings_sfx_on": "SES: AÇIK",
 		"settings_sfx_off": "SES: KAPALI",
+		"settings_music_on": "RİTİM MÜZİK: AÇIK",
+		"settings_music_off": "RİTİM MÜZİK: KAPALI",
+		"settings_haptics_on": "TİTREŞİM: AÇIK",
+		"settings_haptics_off": "TİTREŞİM: KAPALI",
 		"settings_language_label": "DİL",
 		"settings_remove_ads": "REKLAMLARI KALDIR",
 		"settings_no_ads": "REKLAMSIZ",
@@ -368,8 +406,38 @@ const STRINGS: Dictionary = {
 		"ad_place_double_crystals": "2X KRİSTAL",
 		"ad_place_instant_overdrive": "ANINDA AŞIRI YÜK",
 		"ad_place_daily_mission_2x": "2X GÜNLÜK ÖDÜL",
+		"ad_place_weekly_attempt": "HAFTALIK EK HAK",
+		"ad_place_starter_drop": "BAŞLANGIÇ DESTEĞİ",
 		"ad_simulating": "Reklam yanıtı simüle ediliyor...",
 		"ad_ready": "ÖDÜL HAZIR!",
+
+		# Haftalık Meydan Okuma
+		"weekly_badge": "HAFTALIK MEYDAN OKUMA",
+		"weekly_turbo_orbit_title": "TURBO YÖRÜNGE",
+		"weekly_turbo_orbit_desc": "1.65x Düşman Hızı  •  2x Kristal",
+		"weekly_boss_rush_title": "BOSS AKINI",
+		"weekly_boss_rush_desc": "Her 2 Dalgada Boss  •  1.5x Kristal",
+		"weekly_glass_cannon_title": "CAM TOP",
+		"weekly_glass_cannon_desc": "%50 Çekirdek Canı  •  +%65 Hasar",
+		"weekly_hyper_crit_title": "HİPER KRİTİK",
+		"weekly_hyper_crit_desc": "+%55 Kritik Şans  •  Hızlı Düşmanlar",
+		"weekly_goal_fmt": "HEDEF: DALGA %d  •  EN İYİ: %d",
+		"weekly_play_fmt": "OYNA (%d/%d)",
+		"weekly_retry_ad": "+1 HAK (REKLAM)",
+		"weekly_retry_free": "+1 HAK",
+		"weekly_claim_fmt": "AL +%d",
+		"weekly_claimed": "HAFTALIK TAMAMLANDI",
+		"weekly_hud_badge": "HAFTALIK  •  %s",
+
+		# Başlangıç Kartı (Reklam)
+		"starter_drop_ad": "BAŞLANGIÇ KARTI (REKLAM)",
+		"starter_drop_free": "ÜCRETSİZ BAŞLANGIÇ KARTI",
+		"starter_drop_banner": "★ BAŞLANGIÇ DESTEĞİ: %s! ★",
+
+		# Sınıf Ustalık Kilometre Taşları
+		"mastery_progress_fmt": "USTALIK %s  •  %d/%d",
+		"mastery_claim_fmt": "USTALIK +%d",
+		"mastery_maxed": "★ USTA AURASI",
 	},
 }
 

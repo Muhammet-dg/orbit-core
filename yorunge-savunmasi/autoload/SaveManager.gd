@@ -5,6 +5,8 @@ signal meta_upgraded(upgrade_id: String, new_level: int)
 signal settings_changed()
 signal missions_updated()
 signal skin_changed(skin_id: String)
+signal mastery_updated(skin_id: String)
+signal weekly_updated()
 
 const SAVE_PATH: String = "user://save_data.json"
 
@@ -48,6 +50,8 @@ var best_wave: int = 0
 var best_score: int = 0
 var total_runs: int = 0
 var sound_enabled: bool = true
+var music_enabled: bool = true
+var haptics_enabled: bool = true
 var ads_removed: bool = false
 var language: String = Localization.LANG_EN
 var meta_upgrades: Dictionary = {
@@ -57,9 +61,11 @@ var meta_upgrades: Dictionary = {
 	"crystal_gain": 0,
 }
 
-# Core Skins (purely cosmetic)
+# Core Skins & Class Mastery Milestones
 var unlocked_skins: Array[String] = [CoreSkinDatabase.DEFAULT_SKIN_ID]
 var equipped_skin: String = CoreSkinDatabase.DEFAULT_SKIN_ID
+var skin_mastery_kills: Dictionary = {}
+var skin_mastery_claimed: Dictionary = {}
 
 # Daily Missions & Streak Rewards
 var daily_date: String = ""
@@ -67,6 +73,12 @@ var daily_missions: Array[Dictionary] = []
 var daily_streak: int = 0
 var daily_last_complete_date: String = ""
 var daily_streak_bonus_claimed: bool = false
+
+# Weekly Mutator Challenge
+var weekly_key: String = ""
+var weekly_attempts_left: int = WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS
+var weekly_best_wave: int = 0
+var weekly_reward_claimed: bool = false
 
 
 func _ready() -> void:
@@ -76,12 +88,14 @@ func _ready() -> void:
 func load_data() -> void:
 	if not FileAccess.file_exists(SAVE_PATH):
 		ensure_daily_missions_current()
+		ensure_weekly_challenge_current()
 		save_data()
 		return
 
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.READ)
 	if file == null:
 		ensure_daily_missions_current()
+		ensure_weekly_challenge_current()
 		return
 
 	var raw_text: String = file.get_as_text()
@@ -90,6 +104,7 @@ func load_data() -> void:
 	var parsed: Variant = JSON.parse_string(raw_text)
 	if not (parsed is Dictionary):
 		ensure_daily_missions_current()
+		ensure_weekly_challenge_current()
 		return
 
 	var data: Dictionary = parsed as Dictionary
@@ -98,6 +113,8 @@ func load_data() -> void:
 	best_score = maxi(0, int(data.get("best_score", 0)))
 	total_runs = maxi(0, int(data.get("total_runs", 0)))
 	sound_enabled = bool(data.get("sound_enabled", true))
+	music_enabled = bool(data.get("music_enabled", true))
+	haptics_enabled = bool(data.get("haptics_enabled", true))
 	ads_removed = bool(data.get("ads_removed", false))
 	var saved_lang: String = str(data.get("language", Localization.LANG_EN))
 	language = saved_lang if Localization.is_supported(saved_lang) else Localization.LANG_EN
@@ -121,6 +138,28 @@ func load_data() -> void:
 				unlocked_skins.append(sid)
 	var saved_equipped: String = str(data.get("equipped_skin", CoreSkinDatabase.DEFAULT_SKIN_ID))
 	equipped_skin = saved_equipped if unlocked_skins.has(saved_equipped) else CoreSkinDatabase.DEFAULT_SKIN_ID
+
+	# Class Mastery Milestones (backward compatible)
+	skin_mastery_kills.clear()
+	skin_mastery_claimed.clear()
+	var saved_mk: Variant = data.get("skin_mastery_kills", {})
+	if saved_mk is Dictionary:
+		for k_var: Variant in (saved_mk as Dictionary).keys():
+			var sid: String = str(k_var)
+			if CoreSkinDatabase.has_skin(sid):
+				skin_mastery_kills[sid] = maxi(0, int((saved_mk as Dictionary)[k_var]))
+	var saved_mc: Variant = data.get("skin_mastery_claimed", {})
+	if saved_mc is Dictionary:
+		for k_var: Variant in (saved_mc as Dictionary).keys():
+			var sid: String = str(k_var)
+			if CoreSkinDatabase.has_skin(sid):
+				skin_mastery_claimed[sid] = clampi(int((saved_mc as Dictionary)[k_var]), 0, CoreSkinDatabase.MASTERY_MILESTONES.size())
+
+	# Weekly Mutator Challenge (backward compatible)
+	weekly_key = str(data.get("weekly_key", ""))
+	weekly_attempts_left = clampi(int(data.get("weekly_attempts_left", WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS)), 0, 10)
+	weekly_best_wave = maxi(0, int(data.get("weekly_best_wave", 0)))
+	weekly_reward_claimed = bool(data.get("weekly_reward_claimed", false))
 
 	# Daily Missions (backward compatible)
 	daily_date = str(data.get("daily_date", ""))
@@ -147,6 +186,7 @@ func load_data() -> void:
 				})
 
 	ensure_daily_missions_current()
+	ensure_weekly_challenge_current()
 
 
 func save_data() -> void:
@@ -156,16 +196,24 @@ func save_data() -> void:
 		"best_score": best_score,
 		"total_runs": total_runs,
 		"sound_enabled": sound_enabled,
+		"music_enabled": music_enabled,
+		"haptics_enabled": haptics_enabled,
 		"ads_removed": ads_removed,
 		"language": language,
 		"meta_upgrades": meta_upgrades,
 		"unlocked_skins": unlocked_skins,
 		"equipped_skin": equipped_skin,
+		"skin_mastery_kills": skin_mastery_kills,
+		"skin_mastery_claimed": skin_mastery_claimed,
 		"daily_date": daily_date,
 		"daily_missions": daily_missions,
 		"daily_streak": daily_streak,
 		"daily_last_complete_date": daily_last_complete_date,
 		"daily_streak_bonus_claimed": daily_streak_bonus_claimed,
+		"weekly_key": weekly_key,
+		"weekly_attempts_left": weekly_attempts_left,
+		"weekly_best_wave": weekly_best_wave,
+		"weekly_reward_claimed": weekly_reward_claimed,
 	}
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -279,6 +327,22 @@ func set_sound_enabled(enabled: bool) -> void:
 	settings_changed.emit()
 
 
+func set_music_enabled(enabled: bool) -> void:
+	if music_enabled == enabled:
+		return
+	music_enabled = enabled
+	save_data()
+	settings_changed.emit()
+
+
+func set_haptics_enabled(enabled: bool) -> void:
+	if haptics_enabled == enabled:
+		return
+	haptics_enabled = enabled
+	save_data()
+	settings_changed.emit()
+
+
 func set_ads_removed(removed: bool) -> void:
 	if ads_removed == removed:
 		return
@@ -364,11 +428,14 @@ func get_daily_streak_bonus_reward() -> int:
 
 func get_claimable_mission_count() -> int:
 	ensure_daily_missions_current()
+	ensure_weekly_challenge_current()
 	var count: int = 0
 	for m: Dictionary in daily_missions:
 		if is_mission_completed(m) and not bool(m.get("claimed", false)):
 			count += 1
 	if can_claim_daily_streak_bonus():
+		count += 1
+	if can_claim_weekly_reward():
 		count += 1
 	return count
 
@@ -450,3 +517,145 @@ func equip_skin(skin_id: String) -> bool:
 	save_data()
 	skin_changed.emit(equipped_skin)
 	return true
+
+
+# ---------------------------------------------------------------------------
+# CLASS MASTERY MILESTONES
+# ---------------------------------------------------------------------------
+
+func get_skin_mastery_kills(skin_id: String) -> int:
+	return int(skin_mastery_kills.get(skin_id, 0))
+
+
+func get_skin_mastery_claimed_tier(skin_id: String) -> int:
+	return int(skin_mastery_claimed.get(skin_id, 0))
+
+
+func is_skin_mastered(skin_id: String) -> bool:
+	return get_skin_mastery_claimed_tier(skin_id) >= CoreSkinDatabase.MASTERY_MILESTONES.size()
+
+
+func record_skin_kill(skin_id: String, amount: int = 1) -> void:
+	if amount <= 0 or not CoreSkinDatabase.has_skin(skin_id):
+		return
+	var prev_kills: int = get_skin_mastery_kills(skin_id)
+	var next_kills: int = prev_kills + amount
+	skin_mastery_kills[skin_id] = next_kills
+
+	var claimed_tier: int = get_skin_mastery_claimed_tier(skin_id)
+	if claimed_tier < CoreSkinDatabase.MASTERY_MILESTONES.size():
+		var next_req: int = int((CoreSkinDatabase.MASTERY_MILESTONES[claimed_tier] as Dictionary)["kills"])
+		if prev_kills < next_req and next_kills >= next_req:
+			save_data()
+			mastery_updated.emit(skin_id)
+
+
+func can_claim_skin_mastery(skin_id: String) -> bool:
+	var claimed_tier: int = get_skin_mastery_claimed_tier(skin_id)
+	if claimed_tier >= CoreSkinDatabase.MASTERY_MILESTONES.size():
+		return false
+	var req_kills: int = int((CoreSkinDatabase.MASTERY_MILESTONES[claimed_tier] as Dictionary)["kills"])
+	return get_skin_mastery_kills(skin_id) >= req_kills
+
+
+func get_next_skin_mastery_info(skin_id: String) -> Dictionary:
+	var claimed_tier: int = get_skin_mastery_claimed_tier(skin_id)
+	if claimed_tier >= CoreSkinDatabase.MASTERY_MILESTONES.size():
+		return {"tier": CoreSkinDatabase.MASTERY_MILESTONES.size(), "kills": 800, "reward": 0, "maxed": true}
+	var m: Dictionary = CoreSkinDatabase.MASTERY_MILESTONES[claimed_tier] as Dictionary
+	return {
+		"tier": int(m["tier"]),
+		"kills": int(m["kills"]),
+		"reward": int(m["reward"]),
+		"maxed": false,
+	}
+
+
+func claim_skin_mastery(skin_id: String) -> int:
+	if not can_claim_skin_mastery(skin_id):
+		return 0
+	var claimed_tier: int = get_skin_mastery_claimed_tier(skin_id)
+	var reward: int = int((CoreSkinDatabase.MASTERY_MILESTONES[claimed_tier] as Dictionary)["reward"])
+	skin_mastery_claimed[skin_id] = claimed_tier + 1
+	crystals += reward
+	save_data()
+	crystals_changed.emit(crystals)
+	mastery_updated.emit(skin_id)
+	return reward
+
+
+func get_claimable_mastery_count() -> int:
+	var count: int = 0
+	for sid: String in CoreSkinDatabase.SKIN_ORDER:
+		if can_claim_skin_mastery(sid):
+			count += 1
+	return count
+
+
+# ---------------------------------------------------------------------------
+# WEEKLY MUTATOR CHALLENGE
+# ---------------------------------------------------------------------------
+
+func ensure_weekly_challenge_current(override_week: String = "") -> void:
+	var cur_week: String = override_week if not override_week.is_empty() else WeeklyMutatorDatabase.get_current_week_key()
+	if weekly_key == cur_week:
+		return
+	weekly_key = cur_week
+	weekly_attempts_left = WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS
+	weekly_best_wave = 0
+	weekly_reward_claimed = false
+	save_data()
+	weekly_updated.emit()
+
+
+func get_current_weekly_mutator() -> Dictionary:
+	ensure_weekly_challenge_current()
+	return WeeklyMutatorDatabase.get_mutator_for_week(weekly_key)
+
+
+func consume_weekly_attempt() -> bool:
+	ensure_weekly_challenge_current()
+	if weekly_attempts_left <= 0:
+		return false
+	weekly_attempts_left -= 1
+	save_data()
+	weekly_updated.emit()
+	return true
+
+
+func grant_extra_weekly_attempt() -> void:
+	ensure_weekly_challenge_current()
+	weekly_attempts_left = mini(10, weekly_attempts_left + 1)
+	save_data()
+	weekly_updated.emit()
+
+
+func record_weekly_wave(wave_reached: int) -> void:
+	ensure_weekly_challenge_current()
+	if wave_reached > weekly_best_wave:
+		weekly_best_wave = wave_reached
+		save_data()
+		weekly_updated.emit()
+		missions_updated.emit()
+
+
+func can_claim_weekly_reward() -> bool:
+	ensure_weekly_challenge_current()
+	if weekly_reward_claimed:
+		return false
+	var mut: Dictionary = get_current_weekly_mutator()
+	return weekly_best_wave >= int(mut["target_wave"])
+
+
+func claim_weekly_reward() -> int:
+	if not can_claim_weekly_reward():
+		return 0
+	var mut: Dictionary = get_current_weekly_mutator()
+	var reward: int = int(mut["reward"])
+	weekly_reward_claimed = true
+	crystals += reward
+	save_data()
+	crystals_changed.emit(crystals)
+	weekly_updated.emit()
+	missions_updated.emit()
+	return reward
