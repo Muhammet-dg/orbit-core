@@ -1,7 +1,7 @@
 extends Node2D
 
 const BG_TEX: Texture2D = preload("res://assets/bg/arkaplan.jpg")
-const SPACE_BG: Color = Color("#070913")
+const SPACE_BG: Color = Color("#020308")
 const SHAKE_MARGIN: float = 96.0
 const STAR_COUNT_FAR: int = 44
 const STAR_COUNT_MID: int = 24
@@ -13,6 +13,7 @@ var _field_half: Vector2 = Vector2(720.0, 1280.0)
 
 
 func _ready() -> void:
+	RenderingServer.set_default_clear_color(SPACE_BG)
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	get_viewport().size_changed.connect(_on_viewport_resized)
 	GameManager.state_changed.connect(_on_game_state_changed)
@@ -139,11 +140,14 @@ func _draw() -> void:
 		var draw_size: Vector2 = tex_size * scale_factor
 		var draw_rect_centered: Rect2 = Rect2(-draw_size * 0.5 + drift_offset, draw_size)
 
-		var pulse_bright: float = 0.96 + 0.05 * sin(_time * 0.42)
-		draw_texture_rect(BG_TEX, draw_rect_centered, false, Color(pulse_bright, pulse_bright, minf(1.06, pulse_bright * 1.02), 1.0))
+		var pulse_bright: float = 0.90 + 0.04 * sin(_time * 0.42)
+		draw_texture_rect(BG_TEX, draw_rect_centered, false, Color(pulse_bright, pulse_bright, pulse_bright, 1.0))
+
+		# Subtle dark space veil to blend seamlessly with #020308 deep-space void
+		draw_rect(Rect2(-2400.0, -2400.0, 4800.0, 4800.0), Color(0.008, 0.012, 0.032, 0.08), true)
 
 	# Quiet, recessed drifting stars (extra subdued during gameplay for crisp figure-ground readability)
-	var gameplay_dim: float = 1.0 if is_menu else 0.72
+	var gameplay_dim: float = 0.88 if is_menu else 0.64
 	for star: Dictionary in _stars:
 		var is_cross: bool = bool(star["cross"])
 		if is_cross and not is_menu:

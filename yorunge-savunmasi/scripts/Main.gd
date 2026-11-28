@@ -6,7 +6,7 @@ const CRYSTAL_SCENE: PackedScene = preload("res://scenes/Crystal.tscn")
 const FLOATING_TEXT_SCENE: PackedScene = preload("res://scenes/FloatingText.tscn")
 const SUPPLY_COMET_SCENE: PackedScene = preload("res://scenes/SupplyComet.tscn")
 
-const COL_BG_DARK: Color = Color("#070913")
+const COL_BG_DARK: Color = Color("#020308")
 const COL_PANEL: Color = Color(0.055, 0.075, 0.15, 0.94)
 const COL_PANEL_LIGHT: Color = Color(0.085, 0.115, 0.22, 0.96)
 const COL_CYAN: Color = Color("#00F0FF")
@@ -1828,8 +1828,8 @@ func _start_play_button_pulse() -> void:
 	_play_pulse_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	_play_pulse_tween.set_loops()
 	_play_pulse_tween.set_parallel(true)
-	_play_pulse_tween.tween_property(_play_button, "scale", Vector2(1.03, 1.03), 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_play_pulse_tween.tween_property(_play_button, "modulate", Color(1.10, 1.14, 1.16, 1.0), 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_play_pulse_tween.tween_property(_play_button, "scale", Vector2(1.025, 1.025), 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_play_pulse_tween.tween_property(_play_button, "modulate", Color(1.06, 1.08, 1.10, 1.0), 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_play_pulse_tween.chain().set_parallel(true)
 	_play_pulse_tween.tween_property(_play_button, "scale", Vector2.ONE, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_play_pulse_tween.tween_property(_play_button, "modulate", Color.WHITE, 1.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -2384,7 +2384,7 @@ func _build_main_menu() -> void:
 	crystal_pill.custom_minimum_size = Vector2(216.0, 96.0)
 	crystal_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crystal_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	crystal_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 24, 12, Color(0.86, 0.92, 1.0, 0.90)))
+	crystal_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 24, 12, Color(0.66, 0.72, 0.82, 0.90)))
 	top_bar.add_child(crystal_pill)
 
 	var cry_group: HBoxContainer = HBoxContainer.new()
@@ -2408,7 +2408,9 @@ func _build_main_menu() -> void:
 	var gear_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	gear_btn.text = ""
 	gear_btn.custom_minimum_size = Vector2(98.0, 98.0)
-	gear_btn.setup_style(COL_CYAN, false, 24, 16, 16, 16, 14.0, 0.24, "settings", 44, "panel_topbar")
+	gear_btn.setup_style(COL_CYAN, false, 24, 16, 16, 16, 8.0, 0.12, "settings", 44, "panel_topbar")
+	gear_btn.set_surface_tint(Color(0.68, 0.74, 0.84, 0.92))
+	gear_btn.set_custom_colors(Color("#DCE8FA"), Color("#A9C2DF"))
 	_attach_button_juice(gear_btn)
 	gear_btn.pressed.connect(_open_settings_overlay)
 	_menu_settings_btn = gear_btn
@@ -2429,13 +2431,13 @@ func _build_main_menu() -> void:
 	var main_title: Label = Label.new()
 	main_title.text = "ORBIT CORE"
 	main_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(main_title, 86, Color("#24F4FF"), true)
-	main_title.add_theme_color_override("font_outline_color", Color(0.015, 0.18, 0.30, 0.96))
+	UIStyle.apply_display_font(main_title, 86, Color("#1EE8F8"), true)
+	main_title.add_theme_color_override("font_outline_color", Color(0.01, 0.08, 0.16, 0.96))
 	main_title.add_theme_constant_override("outline_size", 10)
-	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.88, 1.0, 0.38))
+	main_title.add_theme_color_override("font_shadow_color", Color(0.0, 0.80, 0.95, 0.24))
 	main_title.add_theme_constant_override("shadow_offset_x", 0)
 	main_title.add_theme_constant_override("shadow_offset_y", 0)
-	main_title.add_theme_constant_override("shadow_outline_size", 28)
+	main_title.add_theme_constant_override("shadow_outline_size", 18)
 	title_box.add_child(main_title)
 
 	var title_rule_center: CenterContainer = CenterContainer.new()
@@ -2444,20 +2446,20 @@ func _build_main_menu() -> void:
 
 	var title_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
 	title_rule.custom_minimum_size = Vector2(440.0, 8.0)
-	title_rule.setup(COL_CYAN, true)
+	title_rule.setup(Color(0.0, 0.82, 0.94, 0.68), true)
 	title_rule_center.add_child(title_rule)
 
 	var subtitle: Label = Label.new()
 	subtitle.text = Localization.t("menu_subtitle")
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_body_font(subtitle, 25, UIStyle.COL_TEXT_SUB, true)
+	UIStyle.apply_body_font(subtitle, 25, Color("#99ACC9"), true)
 	_menu_subtitle_label = subtitle
 	title_box.add_child(subtitle)
 
 	_menu_best_label = Label.new()
 	_menu_best_label.text = "Best: Wave 0"
 	_menu_best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UIStyle.apply_body_font(_menu_best_label, 25, UIStyle.COL_TEXT_DIM, false)
+	UIStyle.apply_body_font(_menu_best_label, 25, Color("#687B9C"), false)
 	title_box.add_child(_menu_best_label)
 
 	# 3. Generous Open Center Stage for Enlarged Live Core & Orbiting Ship
@@ -2466,31 +2468,38 @@ func _build_main_menu() -> void:
 	center_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layout.add_child(center_spacer)
 
-	# 4. Single Dominant Hero PLAY CTA (Large Mobile Tap Target + Breathing Pulse)
+	# 4. Single Dominant Hero PLAY CTA (Large Mobile Tap Target + Subtle Pulse)
 	var play_center: CenterContainer = CenterContainer.new()
 	layout.add_child(play_center)
 
 	var play_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	play_btn.text = "PLAY"
 	play_btn.custom_minimum_size = Vector2(760.0, 148.0)
-	play_btn.setup_style(COL_CYAN, true, 52, 28, 36, 18, 30.0, 0.58, "play", 42, "btn_cyan")
+	play_btn.setup_style(COL_CYAN, true, 52, 28, 36, 18, 22.0, 0.42, "play", 42, "btn_cyan")
+	play_btn.set_surface_tint(Color(0.92, 0.96, 1.0, 1.0))
 	play_btn.add_theme_constant_override("h_separation", 18)
 	_attach_button_juice(play_btn)
 	play_btn.pressed.connect(_start_new_run)
 	_play_button = play_btn
 	play_center.add_child(_play_button)
 
-	# 5. Unified 3-Button Tall Mobile Tile Navigation Row (Upgrades, Missions, Skins)
+	# 5. Unified 3-Button Dark Obsidian Mobile Tile Navigation Row (Upgrades, Missions, Skins)
 	var nav_row: HBoxContainer = HBoxContainer.new()
 	nav_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	nav_row.add_theme_constant_override("separation", 18)
 	layout.add_child(nav_row)
 
+	var dark_tile_tint: Color = Color(0.66, 0.72, 0.82, 0.92)
+	var dark_tile_txt: Color = Color("#D6E4F8")
+	var dark_tile_ico: Color = Color("#8EB8D8")
+
 	var upgrades_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	upgrades_btn.text = "UPGRADES"
 	upgrades_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	upgrades_btn.custom_minimum_size = Vector2(0.0, 136.0)
-	upgrades_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "upgrades", 44, "panel_topbar", true)
+	upgrades_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 8.0, 0.10, "upgrades", 44, "panel_topbar", true)
+	upgrades_btn.set_surface_tint(dark_tile_tint)
+	upgrades_btn.set_custom_colors(dark_tile_txt, dark_tile_ico)
 	_attach_button_juice(upgrades_btn)
 	upgrades_btn.pressed.connect(_open_upgrades_sheet)
 	_menu_upgrades_btn = upgrades_btn
@@ -2502,7 +2511,9 @@ func _build_main_menu() -> void:
 	missions_btn.text = "MISSIONS"
 	missions_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	missions_btn.custom_minimum_size = Vector2(0.0, 136.0)
-	missions_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "trophy", 44, "panel_topbar", true)
+	missions_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 8.0, 0.10, "trophy", 44, "panel_topbar", true)
+	missions_btn.set_surface_tint(dark_tile_tint)
+	missions_btn.set_custom_colors(dark_tile_txt, dark_tile_ico)
 	_attach_button_juice(missions_btn)
 	missions_btn.pressed.connect(_open_missions_overlay)
 	_menu_missions_btn = missions_btn
@@ -2514,7 +2525,9 @@ func _build_main_menu() -> void:
 	skins_btn.text = "SKINS"
 	skins_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	skins_btn.custom_minimum_size = Vector2(0.0, 136.0)
-	skins_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 14.0, 0.22, "core", 44, "panel_topbar", true)
+	skins_btn.setup_style(COL_CYAN, false, 24, 16, 12, 14, 8.0, 0.10, "core", 44, "panel_topbar", true)
+	skins_btn.set_surface_tint(dark_tile_tint)
+	skins_btn.set_custom_colors(dark_tile_txt, dark_tile_ico)
 	_attach_button_juice(skins_btn)
 	skins_btn.pressed.connect(_open_skins_overlay)
 	_menu_skins_btn = skins_btn
@@ -3972,7 +3985,7 @@ func _add_stat_row(grid: GridContainer, label_text: String, value_text: String, 
 
 func _create_modal_backdrop() -> ColorRect:
 	var rect: ColorRect = ColorRect.new()
-	rect.color = Color(0.02, 0.03, 0.08, 0.84)
+	rect.color = Color(0.008, 0.012, 0.032, 0.88)
 	rect.material = UIStyle.make_modal_blur_material()
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_STOP

@@ -9,7 +9,7 @@ const FONT_DISPLAY_PATH: String = "res://fonts/Orbitron.ttf"
 const FONT_BODY_PATH: String = "res://fonts/Exo2.ttf"
 const ASSET_DIR: String = "res://assets/ui/"
 
-const COL_BG_DEEP: Color = Color("#070913")
+const COL_BG_DEEP: Color = Color("#020308")
 const COL_EMERALD: Color = Color("#4DFF9E")
 const COL_DANGER_SOFT: Color = Color("#FF4F7B")
 const COL_TEXT_BRIGHT: Color = Color("#F5F9FF")
@@ -21,7 +21,7 @@ shader_type canvas_item;
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 uniform float blur_lod : hint_range(0.0, 5.0) = 3.5;
 uniform float spread : hint_range(0.0, 6.0) = 3.2;
-uniform vec4 tint_color : source_color = vec4(0.024, 0.038, 0.095, 0.62);
+uniform vec4 tint_color : source_color = vec4(0.010, 0.015, 0.042, 0.74);
 
 void fragment() {
 	vec2 px = SCREEN_PIXEL_SIZE * spread;
@@ -355,6 +355,7 @@ class GlowButton:
 	var _custom_icon_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
 	var _custom_dis_col: Color = Color(-1.0, 0.0, 0.0, 0.0)
 	var _custom_dis_sprite: String = ""
+	var _surface_tint: Color = Color.WHITE
 
 	func _init() -> void:
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -375,6 +376,7 @@ class GlowButton:
 		_custom_icon_col = Color(-1.0, 0.0, 0.0, 0.0)
 		_custom_dis_col = Color(-1.0, 0.0, 0.0, 0.0)
 		_custom_dis_sprite = ""
+		_surface_tint = Color.WHITE
 
 		var chosen_font: Font = UIStyle.font_display_extrabold() if filled else UIStyle.font_display_bold()
 		add_theme_font_override("font", chosen_font)
@@ -416,6 +418,10 @@ class GlowButton:
 	func set_custom_colors(txt_col: Color, icon_col: Color = Color(-1.0, 0.0, 0.0, 0.0)) -> void:
 		_custom_txt_col = txt_col
 		_custom_icon_col = icon_col if icon_col.r >= 0.0 else txt_col
+		_apply_visual_state()
+
+	func set_surface_tint(tint: Color) -> void:
+		_surface_tint = tint
 		_apply_visual_state()
 
 	func set_disabled_accent(dis_text_col: Color, _dis_border_col: Color = Color(-1.0, 0.0, 0.0, 0.0), dis_sprite: String = "") -> void:
@@ -574,13 +580,13 @@ class GlowButton:
 			return
 
 		var active_key: String = _sprite_key
-		var surface_mod: Color = Color.WHITE
+		var surface_mod: Color = _surface_tint
 		var g_alpha: float = _glow_strength if _filled else (_glow_strength * 0.42)
 		if _is_pressed_down:
-			surface_mod = Color(0.84, 0.86, 0.90, 1.0)
+			surface_mod = Color(_surface_tint.r * 0.84, _surface_tint.g * 0.86, _surface_tint.b * 0.90, _surface_tint.a)
 			g_alpha *= 0.65
 		elif _is_hovered:
-			surface_mod = Color(1.14, 1.14, 1.14, 1.0)
+			surface_mod = Color(minf(1.22, _surface_tint.r * 1.16), minf(1.22, _surface_tint.g * 1.16), minf(1.22, _surface_tint.b * 1.16), _surface_tint.a)
 			g_alpha = minf(0.75, g_alpha * 1.35)
 
 		_apply_patch_key(active_key, surface_mod)
