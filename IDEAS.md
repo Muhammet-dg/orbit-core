@@ -33,3 +33,19 @@
 ### 6. ~~Açılabilir Çekirdek & Taret Neon Temaları (Core Skins)~~ ✅ UYGULANDI (2026-11-27)
 - **Kategori:** Uzun Vadeli Meta İlerleme & Monetization
 - **Özet:** Ana menüdeki `SKINS` penceresi üzerinden kalıcı kristallerle açılabilen 5 kozmetik tema (`Neon Cyan`, `Solar Flare`, `Void Plasma`, `Emerald Pulse`, `Cyber Gold`) eklendi. Her tema çekirdek, yörünge halkası, taret, lazer mermisi, uydu ve Overdrive ışını renklerini oyun dengesine dokunmadan özelleştirir.
+
+---
+
+## 2026-11-28 — Yeni Öneriler
+
+### 7. Haftalık Meydan Okuma & Kural Değiştiriciler (Weekly Mutator Mode)
+- **Kategori:** Tekrar Oynanabilirlik (Replayability) & Tutundurma
+- **Özet:** Ana menüye her hafta yerel takvim haftasına göre otomatik değişen tek bir özel oyun modu eklenir (ör. *"Turbo Yörünge: 2x Düşman Hızı, 2x Kristal"*, *"Boss Akını: Her 2 Dalgada Boss"* veya *"Cam Top: %50 Can, +%60 Hasar"*). Haftalık dalga hedefine ulaşan oyuncular yüksek tek seferlik kristal ödülü kazanır; hak bittiğinde opsiyonel ödüllü reklamla ek deneme açılabilir.
+
+### 8. Mobil Dokunsal Titreşim & Dinamik Synth Ritim Katmanı (Haptics + Adaptive Audio)
+- **Kategori:** Oynanış Hissi (Juice) & Mobil Kalite
+- **Özet:** Android cihazlarda `Input.vibrate_handheld()` ile kritik vuruş, Aegis kalkan kırılması, çekirdek darbesi ve Boss patlamalarına şiddetine göre kısa dokunsal titreşim (Ayarlar'da aç/kapa seçeneğiyle) eklenir. Eş zamanlı olarak `AudioManager` içine dalga yoğunluğu ve Boss savaşına göre katmanlanan hafif prosedürel retro-synth bas nabzı eklenerek mobil oyun hissi güçlendirilir.
+
+### 9. Koşu Başlangıcı Destek Kartı (Starter Drop AD) & Sınıf Ustalık Kilometre Taşları
+- **Kategori:** Monetization & Uzun Vadeli İlerleme
+- **Özet:** Yeni koşuya girerken Dalga 1 başlamadan önce opsiyonel *"BAŞLANGIÇ DESTEĞİ (REKLAM)"* ile rastgele 1 Yaygın/Nadir yükseltme kartıyla hızlı başlangıç seçeneği sunulur. Ayrıca her sınıf (`Neon Cyan`–`Cyber Gold`) için düşman/dalga ustalık kilometre taşları takip edilerek tamamlandığında kalıcı kristal ödülü ve özel kozmetik mermi/yörünge parıltısı açılır.
