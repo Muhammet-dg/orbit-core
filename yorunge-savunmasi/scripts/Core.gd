@@ -46,6 +46,7 @@ var _core_pop_scale: float = 1.0
 # Core Passive ability timers
 var _solar_aura_timer: float = 0.45
 var _gravity_well_timer: float = 0.25
+var _nano_regen_tick_timer: float = 0.25
 var _nano_regen_fx_timer: float = 1.4
 
 # Transient animated Railgun lightning beams [{pts: PackedVector2Array, color: Color, age: float, duration: float, width: float}]
@@ -180,6 +181,7 @@ func reset_for_run() -> void:
 	_core_pop_scale = 1.0
 	_solar_aura_timer = 0.45
 	_gravity_well_timer = 0.25
+	_nano_regen_tick_timer = 0.25
 	_nano_regen_fx_timer = 1.4
 	_railgun_beams.clear()
 	_drone_hit_cooldowns.clear()
@@ -319,12 +321,18 @@ func _update_core_passive(delta: float) -> void:
 						enemy.apply_slow(0.75, 0.42)
 		CoreSkinDatabase.CorePassive.NANO_REGEN:
 			if GameManager.current_hp < GameManager.max_hp:
-				var heal_rate: float = maxf(1.8, GameManager.max_hp * 0.016)
-				GameManager.heal_core(heal_rate * delta)
+				_nano_regen_tick_timer -= delta
+				if _nano_regen_tick_timer <= 0.0:
+					const REGEN_TICK: float = 0.25
+					_nano_regen_tick_timer += REGEN_TICK
+					var heal_rate: float = maxf(1.8, GameManager.max_hp * 0.016)
+					GameManager.heal_core(heal_rate * REGEN_TICK)
 				_nano_regen_fx_timer -= delta
 				if _nano_regen_fx_timer <= 0.0:
 					_nano_regen_fx_timer = 1.6
 					passive_fx_requested.emit(Vector2.ZERO, Color("#4DFF9E"), "heal")
+			else:
+				_nano_regen_tick_timer = 0.25
 
 
 func _update_overdrive_beam(delta: float) -> void:
@@ -499,21 +507,27 @@ func _fire_railgun_volley(muzzle_origin: Vector2, forward: Vector2, right: Vecto
 
 		var hit_ids: Array[int] = []
 		var first_hit_enemy: Enemy = null
+		var first_hit_pos: Vector2 = Vector2.ZERO
+		var has_first_hit: bool = false
 		var hits_applied: int = 0
 		for entry: Dictionary in hits:
 			if hits_applied >= max_hits:
 				break
 			var target: Enemy = entry["enemy"] as Enemy
-			if not target.is_alive():
+			if not is_instance_valid(target) or not target.is_alive():
 				continue
+			var target_pos: Vector2 = target.global_position
+			var target_id: int = target.get_instance_id()
 			target.take_damage(dmg, dir, is_crit, 0.85)
-			beam_impact.emit(target.global_position, beam_col)
-			hit_ids.append(target.get_instance_id())
-			if first_hit_enemy == null:
+			beam_impact.emit(target_pos, beam_col)
+			hit_ids.append(target_id)
+			if not has_first_hit:
+				has_first_hit = true
 				first_hit_enemy = target
+				first_hit_pos = target_pos
 			hits_applied += 1
 			if hits_applied >= max_hits:
-				end_pos = target.global_position
+				end_pos = target_pos
 
 		# Also pierce Supply Comets along the rail line!
 		for c_node: Node in get_tree().get_nodes_in_group("comets"):
@@ -530,8 +544,8 @@ func _fire_railgun_volley(muzzle_origin: Vector2, forward: Vector2, right: Vecto
 		_spawn_railgun_visual(start_pos, end_pos, Color(1.9, 1.6, 0.65, 1.0) if is_crit else beam_col, 8.5 if is_crit else 6.0)
 
 		# Ricochet Chain Lightning jumps from first hit enemy!
-		if ricochet > 0 and first_hit_enemy != null:
-			var chain_origin: Vector2 = first_hit_enemy.global_position
+		if ricochet > 0 and has_first_hit:
+			var chain_origin: Vector2 = first_hit_enemy.global_position if is_instance_valid(first_hit_enemy) else first_hit_pos
 			var chain_dmg: float = dmg * (1.15 if GameManager.has_storm_chain else 0.78)
 			for _b: int in range(ricochet):
 				var next_e: Enemy = _find_chain_target(chain_origin, hit_ids, 440.0)

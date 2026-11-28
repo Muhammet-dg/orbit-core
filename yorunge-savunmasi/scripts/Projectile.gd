@@ -72,7 +72,7 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 			_max_lifetime = 2.4
 			_max_distance = 980.0
 			_knockback_mult = 0.75
-			pierce_left = maxi(pierce, 8)
+			pierce_left = 8 + pierce
 		CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
 			_speed = 860.0
 			_max_lifetime = 2.4

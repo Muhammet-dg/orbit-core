@@ -58,8 +58,10 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `PROJECT.md` — Projenin mimari, sistem ve geliştirme kuralları rehberi.
 - `TODAY.md` — Güncel çalışma oturumunda yapılacak odak görev listesi.
 - `IDEAS.md` — İleriki sürümler için bekletilen özellik ve tasarım fikirleri havuzu.
+- `gemiler/` — 5 sınıfın ham uzay aracı sprite sheet kaynak görselleri (`NEON CYAN.png` … `CYBER GOLD.png`).
+- `kuleler/` — 5 sınıfın ham merkez kule sprite sheet kaynak görselleri (`CORE NEON CYAN.png` … `CORE CYBER GOLD.png`).
 - `yorunge-savunmasi/project.godot` — Godot 4.7 proje yapılandırması, ekran, girdi, render (`Forward Plus` + mobil `mobile` renderer) ve Autoload tanımları.
-- `yorunge-savunmasi/icon.svg` — Varsayılan Godot proje ikonu.
+- `yorunge-savunmasi/icon.svg` — Özel neon `ORBIT CORE` uygulama ikonu.
 
 ### Arayüz Varlıkları, Gemi Sprite'ları ve Fontlar (`res://assets/`, `res://fonts/`)
 - `assets/ui/` — 38 adet şeffaf kayıpsız PNG pixel-art UI parçası (9-slice butonlar `btn_*`, modal çerçeveler `panel_popup_*`, üst barlar `panel_topbar*`, yükseltme kartları `card_*`, ikon yuvaları `slot_*`, ilerleme çubukları `bar_frame`/`bar_fill_*` ve piksel ikonlar `icon_*`).
@@ -84,7 +86,8 @@ Bu belge, **ORBIT CORE (Yörünge Savunması)** projesinin mimarisini, mevcut do
 - `scenes/FloatingText.tscn` — Vuruş ve kritik hasar sayılarını `Orbitron` fontuyla ekranda yüzdüren `Node2D` + `Label` sahnesi.
 
 ### Oyun ve UI Betikleri (`res://scripts/`)
-- `scripts/Main.gd` — Tek parmak/mouse nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm UI ekranlarını (Menü, Mağaza, HUD, Dalga/Boss afişleri, Kartlar, Pause, Revive, Game Over, Vinyet shader) yönetir.
+- `scripts/Main.gd` — Tek parmak/mouse nişan girdisini, oyun akışını, varlık doğurma/temizleme işlemlerini ve tüm UI ekranlarını (sadeleştirilmiş Ana Menü, Ayarlar popup'ı, Yükseltmeler alt paneli, Görevler, Kostümler, HUD, Dalga/Boss afişleri, Kartlar, Pause, Revive, Game Over, Vinyet shader) ve canlı dil yenilemesini (`_apply_localization`) yönetir.
+- `scripts/Localization.gd` — Çevrimdışı EN/TR yerelleştirme kataloğudur (`Localization.t` / `Localization.tf`); özel isimleri (`ORBIT CORE`, sınıf/silah/kule yetenek adları ve `ORBITAL DREADNOUGHT`) koruyarak tüm arayüzü canlı dil değişimiyle çevirir.
 - `scripts/UIStyle.gd` — Pixel-art 9-slice panel/buton/bar bileşenlerini (`GlassPanel`, `GlowButton`, `NeonBar`, `LevelPips`, `AccentDivider`), `Orbitron`/`Exo 2` font yükleyicisini ve buzlu-cam modal bulanıklık shader'ını sağlar.
 - `scripts/UIIcons.gd` — `assets/ui/icon_*.png` piksel ikonları ile tamamlayıcı satır içi SVG ikonlarını önbellekleyip sunan hibrit ikon kataloğudur.
 - `scripts/Core.gd` — Merkez çekirdeği, can halkasını, `lerp_angle` ile dönen tareti, otomatik çoklu atışı, Orbital Drone uydularını ve Frost Nova buz dalgasını çalıştırır ve çizer.
@@ -170,9 +173,10 @@ Uyumlu iki kart 2. seviyeye ulaştığında prizmatik çerçeveli tek seferlik e
    - Arayüz ekranları `assets/ui/` içindeki 9-slice pixel-art parçalar (`TEXTURE_FILTER_NEAREST`), `UIIcons` kataloğu ve `Orbitron`/`Exo 2` fontlarıyla kurulur.
    - Oyun içi tüm varlıklar (`Core`, düşmanlar, mermiler, kristaller, efektler) `_draw()` / hafif shader ile, 18 ses efektinin tamamı `AudioManager` içinde PCM senteziyle üretilir; harici `.wav`/`.ogg` dosyası eklenmez.
    - `_draw()` içinde çizilen tüm çokgenler (`draw_colored_polygon`) her boyutta kendi kendini kesmeyen (non-self-intersecting / dışbükey) geometride olmalıdır (Godot 4 üçgenleme hatalarını önlemek için).
-3. **Global, Kısa İngilizce UI ve Renk Dili:**
-   - Oyun içi tüm arayüz metinleri global mobil pazar standardına uygun, kısa ve **İngilizce** olmalıdır (`PLAY`, `WAVE 4`, `CHOOSE UPGRADE`, `REROLL (AD)`, `REVIVE (AD)`).
-   - Ana renk paleti: Koyu Uzay `#070913`, Camgöbeği `#00F0FF`, Magenta `#FF2E88`, Altın `#FFD166`, Mor `#B95CFF`.
+3. **Çift Dilli Kısa Mobil UI (EN / TR) ve Renk Dili:**
+   - Oyun içi tüm arayüz metinleri `Localization.gd` üzerinden İngilizce (`en`) ve Türkçe (`tr`) olarak desteklenir; seçili dil Ayarlar popup'ından değiştirilip `SaveManager.language` alanına kaydedilir.
+   - Özel isimler (`ORBIT CORE`, kostüm adları, silah ve kule yetenek adları) tüm dillerde aynı bırakılır.
+   - Ana renk paleti: Koyu Uzay `#070913`, Camgöbeği `#00F0FF`, Magenta `#FF2E88`, Altın `#FFD166`, Mor `#B95CFF`; Ana Menü'de camgöbeği + altın + koyu nötr renk disiplini korunur, renkli kartlar yalnızca Yükseltmeler alt panelinde yer alır.
 4. **Mobil Performans ve Ekran Uyumluluğu:**
    - Merkez çekirdek ve `Camera2D` her zaman dünya orijininde `(0, 0)` durur; ekran sarsıntısı yalnızca `Camera2D.offset` üzerinden uygulanır (nişan açısını bozmaması için).
    - Tüm UI panelleri `expand` en-boy oranında taşma yapmaması için sabit piksel koordinatları yerine `Container` ve `anchors_preset` (`PRESET_FULL_RECT` vb.) ile kurulur.

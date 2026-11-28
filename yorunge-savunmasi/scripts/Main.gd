@@ -73,6 +73,8 @@ var _settings_close_btn: UIStyle.GlowButton
 var _upgrades_sheet_overlay: Control
 var _upgrades_sheet_margin: MarginContainer
 var _upgrades_sheet_panel: UIStyle.GlassPanel
+var _upgrades_sheet_fade_tween: Tween
+var _upgrades_sheet_slide_tween: Tween
 var _upgrades_title_label: Label
 var _upgrades_wallet_label: Label
 var _upgrades_close_btn: UIStyle.GlowButton
@@ -179,6 +181,7 @@ var _hud_crystal_display: int = 0
 var _hud_crystal_tween: Tween
 var _hud_hp_icon: TextureRect
 var _hud_hp_panel: UIStyle.GlassPanel
+var _hud_hp_panel_key: String = ""
 var _wave_banner_box: PanelContainer
 var _wave_banner_top_rule: UIStyle.AccentDivider
 var _wave_banner_bot_rule: UIStyle.AccentDivider
@@ -782,7 +785,8 @@ func _on_hp_changed(current: float, maximum: float) -> void:
 	if _hud_hp_icon != null:
 		_hud_hp_icon.modulate = Color(1.15, 0.55, 0.65, 1.0) if ratio < 0.28 else Color.WHITE
 	_hud_hp_label.add_theme_color_override("font_color", COL_MAGENTA.lightened(0.2) if ratio < 0.28 else UIStyle.COL_TEXT_BRIGHT)
-	if _hud_hp_panel != null:
+	if _hud_hp_panel != null and panel_key != _hud_hp_panel_key:
+		_hud_hp_panel_key = panel_key
 		_hud_hp_panel.configure_pixel(panel_key, 24, 16, Color(status_col.r, status_col.g, status_col.b, 0.28 if ratio < 0.28 else 0.14), 16)
 
 
@@ -1699,6 +1703,8 @@ func _show_overlay(overlay: Control) -> void:
 	tw.tween_property(overlay, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	var content: Control = overlay.get_node_or_null("Center/Content") as Control
+	if content == null:
+		content = overlay.get_node_or_null("Scroll/Center/Content") as Control
 	if content != null:
 		_sync_center_pivot(content)
 		_sync_center_pivot.call_deferred(content)
@@ -1712,6 +1718,14 @@ func _show_overlay(overlay: Control) -> void:
 
 
 func _hide_overlay(overlay: Control) -> void:
+	if overlay == _upgrades_sheet_overlay:
+		if _upgrades_sheet_fade_tween != null and _upgrades_sheet_fade_tween.is_valid():
+			_upgrades_sheet_fade_tween.kill()
+		if _upgrades_sheet_slide_tween != null and _upgrades_sheet_slide_tween.is_valid():
+			_upgrades_sheet_slide_tween.kill()
+		if _upgrades_sheet_panel != null:
+			_upgrades_sheet_panel.position.y = 0.0
+			_upgrades_sheet_panel.modulate.a = 1.0
 	overlay.visible = false
 
 
@@ -2706,36 +2720,60 @@ func _build_upgrades_sheet_overlay() -> void:
 func _open_upgrades_sheet() -> void:
 	AudioManager.play_ui_click()
 	_refresh_menu_stats()
+	if _upgrades_sheet_fade_tween != null and _upgrades_sheet_fade_tween.is_valid():
+		_upgrades_sheet_fade_tween.kill()
+	if _upgrades_sheet_slide_tween != null and _upgrades_sheet_slide_tween.is_valid():
+		_upgrades_sheet_slide_tween.kill()
+
 	_upgrades_sheet_overlay.visible = true
 	_upgrades_sheet_overlay.modulate.a = 0.0
-	var tw: Tween = create_tween()
-	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-	tw.tween_property(_upgrades_sheet_overlay, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_upgrades_sheet_fade_tween = create_tween()
+	_upgrades_sheet_fade_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_upgrades_sheet_fade_tween.tween_property(_upgrades_sheet_overlay, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 	if _upgrades_sheet_panel != null:
 		_upgrades_sheet_panel.modulate.a = 0.0
-		_upgrades_sheet_panel.position.y += 120.0
-		var slide_tw: Tween = create_tween()
-		slide_tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
-		slide_tw.set_parallel(true)
-		slide_tw.tween_property(_upgrades_sheet_panel, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		slide_tw.tween_property(_upgrades_sheet_panel, "position:y", 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_upgrades_sheet_panel.position.y = 120.0
+		_upgrades_sheet_slide_tween = create_tween()
+		_upgrades_sheet_slide_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_upgrades_sheet_slide_tween.set_parallel(true)
+		_upgrades_sheet_slide_tween.tween_property(_upgrades_sheet_panel, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		_upgrades_sheet_slide_tween.tween_property(_upgrades_sheet_panel, "position:y", 0.0, 0.26).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 
 func _build_missions_overlay() -> void:
 	_missions_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_missions_overlay)
 
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_missions_overlay.add_child(scroll)
+
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_missions_overlay.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(center)
 
 	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	panel.name = "Content"
 	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.configure_pixel("panel_popup_gold", 40, 36, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.30), 26)
 	center.add_child(panel)
+
+	var dismiss_outside: Callable = func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not panel.get_global_rect().has_point(mb.global_position):
+				AudioManager.play_ui_click()
+				_hide_overlay(_missions_overlay)
+	scroll.gui_input.connect(dismiss_outside)
+	_missions_overlay.gui_input.connect(dismiss_outside)
 
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 18)
@@ -2980,16 +3018,35 @@ func _build_skins_overlay() -> void:
 	_skins_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_skins_overlay)
 
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_skins_overlay.add_child(scroll)
+
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_skins_overlay.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(center)
 
 	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	panel.name = "Content"
 	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.configure_pixel("panel_popup_cyan", 40, 36, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.30), 26)
 	center.add_child(panel)
+
+	var dismiss_outside: Callable = func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and not panel.get_global_rect().has_point(mb.global_position):
+				AudioManager.play_ui_click()
+				_hide_overlay(_skins_overlay)
+	scroll.gui_input.connect(dismiss_outside)
+	_skins_overlay.gui_input.connect(dismiss_outside)
 
 	var vb: VBoxContainer = VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 16)

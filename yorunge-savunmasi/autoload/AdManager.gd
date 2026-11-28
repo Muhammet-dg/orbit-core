@@ -34,7 +34,11 @@ func show_rewarded(placement: String, on_reward: Callable) -> void:
 			on_reward.call()
 		ad_finished.emit("rewarded", true)
 		return
-	_run_mock_ad(Localization.t("ad_rewarded"), placement.to_upper(), MOCK_AD_DURATION, on_reward)
+	var place_key: String = "ad_place_%s" % placement.to_lower()
+	var place_label: String = Localization.t(place_key)
+	if place_label == place_key:
+		place_label = placement.replace("_", " ").to_upper()
+	_run_mock_ad(Localization.t("ad_rewarded"), place_label, MOCK_AD_DURATION, on_reward)
 
 
 func show_interstitial(on_closed: Callable = Callable()) -> void:
