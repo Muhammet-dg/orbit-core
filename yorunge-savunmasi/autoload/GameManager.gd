@@ -39,6 +39,7 @@ signal aegis_shield_broken()
 signal anomaly_started(anomaly_type: int, duration: float)
 signal anomaly_updated(anomaly_type: int, time_ratio: float)
 signal anomaly_ended(anomaly_type: int)
+signal supply_pod_boost_changed(active_2x_wave: bool)
 
 const BASE_DAMAGE: float = 16.0
 const BASE_FIRE_RATE: float = 3.2
@@ -115,6 +116,9 @@ var anomaly_time_left: float = 0.0
 var anomaly_duration: float = 9.0
 var last_anomaly_type: int = OrbitalAnomaly.NONE
 
+# Post-Boss Supply Pod state
+var double_crystal_wave: int = -1
+
 
 func _process(delta: float) -> void:
 	if state != GameState.PLAYING:
@@ -182,6 +186,7 @@ func start_new_run(weekly_mode: bool = false) -> void:
 	anomaly_time_left = 0.0
 	anomaly_duration = 9.0
 	last_anomaly_type = OrbitalAnomaly.NONE
+	double_crystal_wave = -1
 
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.record_mission_progress("wave", current_wave, true)
@@ -213,6 +218,7 @@ func start_new_run(weekly_mode: bool = false) -> void:
 	streak_changed.emit(0, 1.0, false, false)
 	ship_tier_changed.emit(ship_tier)
 	aegis_shield_changed.emit(aegis_shield_charges)
+	supply_pod_boost_changed.emit(false)
 	stats_updated.emit()
 
 
@@ -369,13 +375,66 @@ func register_enemy_kill(base_score: int) -> int:
 
 
 func add_run_crystals(raw_amount: int) -> int:
-	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult)))
+	var wave_boost_mult: float = 2.0 if is_double_crystal_wave_active() else 1.0
+	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult * wave_boost_mult)))
 	run_crystals += gained
 	SaveManager.record_mission_progress("crystals", gained)
 	if get_active_core_passive() == CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
 		add_overdrive_charge(1.8)
 	run_crystals_changed.emit(run_crystals)
 	return gained
+
+
+func spend_run_crystals(cost: int) -> bool:
+	if cost < 0 or run_crystals < cost:
+		return false
+	run_crystals -= cost
+	run_crystals_changed.emit(run_crystals)
+	return true
+
+
+func is_double_crystal_wave_active() -> bool:
+	return double_crystal_wave > 0 and double_crystal_wave == current_wave
+
+
+func get_supply_pod_cost(boost_id: String, wave: int) -> int:
+	var interval: float = float(maxi(2, get_mutator_boss_interval()))
+	var boss_tier: int = maxi(1, int(ceil(float(maxi(1, wave)) / interval)))
+	match boost_id:
+		"shield_charge":
+			return 18 + (boss_tier - 1) * 10
+		"full_repair":
+			return 22 + (boss_tier - 1) * 10
+		"next_wave_2x":
+			return 16 + (boss_tier - 1) * 8
+		_:
+			return 20
+
+
+func apply_supply_pod_boost(boost_id: String, via_ad: bool = false) -> bool:
+	if not via_ad:
+		var cost: int = get_supply_pod_cost(boost_id, current_wave)
+		if not spend_run_crystals(cost):
+			return false
+
+	match boost_id:
+		"shield_charge":
+			aegis_shield_charges = mini(3, aegis_shield_charges + 1)
+			aegis_shield_changed.emit(aegis_shield_charges)
+		"full_repair":
+			if current_hp >= max_hp * 0.90:
+				max_hp += 15.0
+			current_hp = max_hp
+			hp_changed.emit(current_hp, max_hp)
+		"next_wave_2x":
+			double_crystal_wave = current_wave + 1
+			supply_pod_boost_changed.emit(is_double_crystal_wave_active())
+		_:
+			return false
+
+	AudioManager.play_upgrade_buy()
+	stats_updated.emit()
+	return true
 
 
 func add_overdrive_charge(amount: float) -> void:
@@ -529,10 +588,11 @@ func advance_wave() -> void:
 	if is_weekly_run:
 		SaveManager.record_weekly_wave(current_wave)
 	if get_active_core_passive() == CoreSkinDatabase.CorePassive.AEGIS_SHIELD:
-		aegis_shield_charges = 1
+		aegis_shield_charges = maxi(1, aegis_shield_charges)
 		aegis_shield_changed.emit(aegis_shield_charges)
 	SaveManager.record_mission_progress("wave", current_wave, true)
 	SaveManager.save_data()
+	supply_pod_boost_changed.emit(is_double_crystal_wave_active())
 	wave_changed.emit(current_wave)
 
 

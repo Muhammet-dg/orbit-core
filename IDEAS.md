@@ -58,13 +58,13 @@
 - **Kategori:** Oynanış Çeşitliliği & Görsel Şölen (Juice)
 - **Özet:** Dalga 4'ten itibaren (Dalga 4'te garantili, sonrasında %65 olasılıkla, art arda tekrar etmeden) 8.8–9.2 saniyelik 3 özel uzay olayı eklendi: **Meteor Yağmuru** (vurulabilir `CrystalMeteor` göktaşları — parçalanınca 3 kristal + Overdrive şarjı bırakır), **Solar Fırtına** (+%40 mermi hızı, +%22 ateş hızı ve güneş rüzgârı efektleri) ve **EMP Alanı** (düşmanları %38 yavaşlatıp şoklayan elektrik şimşekleri). Üst HUD'da sayaçlı anomali çubuğu ve EN/TR duyuru şeridiyle çalışır.
 
+### 11. ~~Boss Sonrası Taktik İkmal Kapsülü (Post-Boss Supply Pod)~~ ✅ UYGULANDI (2026-11-29)
+- **Kategori:** Stratejik Risk-Ödül & Ödüllü Reklam Dönüşümü
+- **Özet:** Her Boss dalgası temizlendiğinde (Dalga 5, 10, 15... veya `Boss Rush` Boss dalgaları) kart seçiminden hemen önce pixel-art **Taktik İkmal Kapsülü** açılır. Oyuncu koşu kristali harcayarak veya opsiyonel 1 ödüllü reklamla (`supply_pod`) **+1 Geçici Kalkan Yükü** (tüm sınıflarda çekirdek etrafında Aegis bariyeri çizer, en fazla 3 yük birikir), **Tam Çekirdek Onarımı** (doluya yakınsa +15 Maks Can) veya **Sonraki Dalga 2x Kristal** (üst HUD rozetiyle) takviyelerinden birini seçip ardından kart seçimine geçer.
+
 ---
 
 ## 2026-11-29 — Yeni Fikir Önerileri
-
-### 11. Boss Sonrası Taktik İkmal Kapsülü (Post-Boss Supply Pod)
-- **Kategori:** Stratejik Risk-Ödül & Ödüllü Reklam Dönüşümü
-- **Özet:** Her Boss yenildiğinde (Dalga 5, 10, 15...) kart seçiminden hemen önce kısa bir **İkmal Kapsülü** sunulur: oyuncu o koşuda topladığı kristallerin küçük bir kısmını harcayarak veya opsiyonel 1 ödüllü reklam izleyerek **+1 Geçici Kalkan Yükü**, **Tam Çekirdek Onarımı** ya da **Sonraki Dalga 2x Kristal** takviyelerinden birini seçebilir. Boss zaferini tatmin edici bir ödül anına dönüştürür ve geç dalgalarda ödüllü reklam dönüşümünü artırır.
 
 ### 12. Düşman & Sinerji Kodeksi + Oyun Sonu Build Özeti (Codex & Run Recap)
 - **Kategori:** Uzun Vadeli Tutundurma (Retention) & Keşif Hissi

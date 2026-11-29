@@ -109,6 +109,8 @@ var _hud_boss_title_label: Label
 var _hud_boss_bar: ProgressBar
 var _hud_weekly_badge: PanelContainer
 var _hud_weekly_label: Label
+var _hud_2x_wave_badge: PanelContainer
+var _hud_2x_wave_label: Label
 var _hud_anomaly_box: UIStyle.GlassPanel
 var _hud_anomaly_label: Label
 var _hud_anomaly_bar: UIStyle.NeonBar
@@ -130,6 +132,14 @@ var _boss_banner: PanelContainer
 var _wave_banner: Label
 
 # Overlays
+var _supply_pod_overlay: Control
+var _pod_badge_label: Label
+var _pod_title_label: Label
+var _pod_sub_label: Label
+var _pod_wallet_label: Label
+var _pod_cards_box: VBoxContainer
+var _pod_skip_btn: UIStyle.GlowButton
+
 var _upgrade_overlay: Control
 var _upg_badge_label: Label
 var _upg_title_label: Label
@@ -270,6 +280,7 @@ func _connect_signals() -> void:
 	GameManager.anomaly_started.connect(_on_anomaly_started)
 	GameManager.anomaly_updated.connect(_on_anomaly_updated)
 	GameManager.anomaly_ended.connect(_on_anomaly_ended)
+	GameManager.supply_pod_boost_changed.connect(_on_supply_pod_boost_changed)
 
 	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
 	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
@@ -347,6 +358,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif GameManager.state == GameManager.GameState.PAUSED:
 			_close_pause_menu()
 			return
+		elif _supply_pod_overlay != null and _supply_pod_overlay.visible:
+			_close_supply_pod_to_upgrades()
+			return
 
 	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
 		return
@@ -406,6 +420,9 @@ func _handle_back_navigation() -> void:
 			_open_pause_menu()
 		GameManager.GameState.PAUSED:
 			_close_pause_menu()
+		GameManager.GameState.UPGRADE_SELECT:
+			if _supply_pod_overlay != null and _supply_pod_overlay.visible:
+				_close_supply_pod_to_upgrades()
 		GameManager.GameState.REVIVE_PROMPT:
 			_on_revive_skip_pressed()
 		GameManager.GameState.GAME_OVER:
@@ -466,6 +483,8 @@ func _show_main_menu() -> void:
 	_core.position = Vector2(0.0, 16.0)
 
 	_hud_root.visible = false
+	if _supply_pod_overlay != null:
+		_supply_pod_overlay.visible = false
 	_upgrade_overlay.visible = false
 	_pause_overlay.visible = false
 	_revive_overlay.visible = false
@@ -506,6 +525,8 @@ func _start_new_run(weekly_mode: bool = false) -> void:
 	_core.position = Vector2.ZERO
 
 	_menu_root.visible = false
+	if _supply_pod_overlay != null:
+		_supply_pod_overlay.visible = false
 	_upgrade_overlay.visible = false
 	_pause_overlay.visible = false
 	_revive_overlay.visible = false
@@ -943,7 +964,17 @@ func _on_wave_cleared(wave: int) -> void:
 	_effects.spawn_shockwave(Vector2.ZERO, 50.0, 620.0, COL_CYAN, 0.65, 9.0, 0.08)
 	_effects.spawn_shockwave(Vector2.ZERO, 30.0, 440.0, COL_GOLD, 0.50, 5.0)
 	_show_wave_banner(Localization.tf("banner_wave_cleared", [wave]), COL_GOLD)
-	_open_upgrade_selection()
+	if GameManager.is_boss_wave(wave):
+		_open_supply_pod(wave)
+	else:
+		_open_upgrade_selection()
+
+
+func _on_supply_pod_boost_changed(active_2x_wave: bool) -> void:
+	if _hud_2x_wave_badge != null:
+		_hud_2x_wave_badge.visible = active_2x_wave
+	if _hud_2x_wave_label != null:
+		_hud_2x_wave_label.text = Localization.t("pod_hud_2x")
 
 
 func _on_core_damaged_fx() -> void:
@@ -1318,6 +1349,18 @@ func _apply_localization() -> void:
 		_overdrive_btn.text = Localization.t("hud_overdrive_btn")
 	if _hud_hp_tag_label != null:
 		_hud_hp_tag_label.text = Localization.t("hud_core_hp")
+	if _hud_2x_wave_label != null:
+		_hud_2x_wave_label.text = Localization.t("pod_hud_2x")
+
+	# Post-Boss Supply Pod
+	if _pod_badge_label != null:
+		_pod_badge_label.text = Localization.t("pod_badge")
+	if _pod_title_label != null:
+		_pod_title_label.text = Localization.t("pod_title")
+	if _pod_sub_label != null:
+		_pod_sub_label.text = Localization.t("pod_subtitle")
+	if _pod_skip_btn != null:
+		_pod_skip_btn.text = Localization.t("pod_skip")
 
 	# Upgrade Selection
 	if _upg_badge_label != null:
@@ -1554,6 +1597,156 @@ func _on_starter_drop_pressed() -> void:
 			_show_wave_banner(Localization.tf("starter_drop_banner", [card_title]), COL_GOLD)
 		_refresh_overdrive_ui()
 	)
+
+
+# ---------------------------------------------------------------------------
+# POST-BOSS TACTICAL SUPPLY POD
+# ---------------------------------------------------------------------------
+
+func _open_supply_pod(wave: int) -> void:
+	GameManager.set_state(GameManager.GameState.UPGRADE_SELECT)
+	if _pod_wallet_label != null:
+		_pod_wallet_label.text = "%d" % GameManager.run_crystals
+	_populate_supply_pod_cards(wave)
+	_show_overlay(_supply_pod_overlay)
+
+
+func _populate_supply_pod_cards(wave: int) -> void:
+	if _pod_cards_box == null:
+		return
+	for child: Node in _pod_cards_box.get_children():
+		child.queue_free()
+
+	var offers: Array[Dictionary] = [
+		{
+			"id": "shield_charge",
+			"title": Localization.t("pod_shield_title"),
+			"desc": Localization.t("pod_shield_desc"),
+			"icon": "shield",
+			"accent": COL_CYAN,
+			"card_key": "card_cyan",
+			"slot_key": "slot_cyan",
+		},
+		{
+			"id": "full_repair",
+			"title": Localization.t("pod_repair_title"),
+			"desc": Localization.t("pod_repair_desc"),
+			"icon": "heart_pulse",
+			"accent": UIStyle.COL_EMERALD,
+			"card_key": "card_green",
+			"slot_key": "slot_green",
+		},
+		{
+			"id": "next_wave_2x",
+			"title": Localization.t("pod_2x_title"),
+			"desc": Localization.t("pod_2x_desc"),
+			"icon": "crystal",
+			"accent": COL_GOLD,
+			"card_key": "card_gold",
+			"slot_key": "slot_gold",
+		},
+	]
+
+	for idx: int in range(offers.size()):
+		var offer: Dictionary = offers[idx]
+		var boost_id: String = str(offer["id"])
+		var accent: Color = offer["accent"] as Color
+		var cost: int = GameManager.get_supply_pod_cost(boost_id, wave)
+		var can_afford: bool = GameManager.run_crystals >= cost
+
+		var card: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		card.configure_pixel(str(offer["card_key"]), 26, 20, Color(accent.r, accent.g, accent.b, 0.24), 16)
+		_pod_cards_box.add_child(card)
+
+		var cv: VBoxContainer = VBoxContainer.new()
+		cv.add_theme_constant_override("separation", 14)
+		card.add_child(cv)
+
+		var top_r: HBoxContainer = HBoxContainer.new()
+		top_r.alignment = BoxContainer.ALIGNMENT_CENTER
+		top_r.add_theme_constant_override("separation", 16)
+		cv.add_child(top_r)
+
+		var icon_slot: PanelContainer = PanelContainer.new()
+		icon_slot.custom_minimum_size = Vector2(68.0, 68.0)
+		icon_slot.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon_slot.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(str(offer["slot_key"]), 12, 12))
+		icon_slot.add_child(UIIcons.make_icon_rect(str(offer["icon"]), 38, Color.WHITE))
+		top_r.add_child(icon_slot)
+
+		var txt_v: VBoxContainer = VBoxContainer.new()
+		txt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		txt_v.alignment = BoxContainer.ALIGNMENT_CENTER
+		txt_v.add_theme_constant_override("separation", 4)
+		top_r.add_child(txt_v)
+
+		var title_lbl: Label = Label.new()
+		title_lbl.text = str(offer["title"])
+		UIStyle.apply_display_font(title_lbl, 25, accent.lightened(0.16), true)
+		txt_v.add_child(title_lbl)
+
+		var desc_lbl: Label = Label.new()
+		desc_lbl.text = str(offer["desc"])
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UIStyle.apply_body_font(desc_lbl, 20, UIStyle.COL_TEXT_SUB, false)
+		txt_v.add_child(desc_lbl)
+
+		var btn_row: HBoxContainer = HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		btn_row.add_theme_constant_override("separation", 14)
+		cv.add_child(btn_row)
+
+		var buy_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		buy_btn.text = "%d" % cost
+		buy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		buy_btn.custom_minimum_size = Vector2(0.0, 82.0)
+		buy_btn.disabled = not can_afford
+		if can_afford:
+			buy_btn.setup_style(accent, true, 24, 14, 16, 10, 14.0, 0.36, "crystal", 26)
+			_attach_button_juice(buy_btn)
+			buy_btn.pressed.connect(func() -> void:
+				_claim_supply_pod_boost(boost_id, false)
+			)
+		else:
+			buy_btn.setup_style(accent, false, 24, 14, 16, 10, 0.0, 0.0, "crystal", 26, "btn_gray")
+		btn_row.add_child(buy_btn)
+
+		var ad_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		ad_btn.text = Localization.t("pod_free_no_ads") if SaveManager.ads_removed else Localization.t("pod_free_ad")
+		ad_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ad_btn.custom_minimum_size = Vector2(0.0, 82.0)
+		ad_btn.setup_style(COL_GOLD, true, 22, 14, 16, 10, 16.0, 0.40, "star", 24, "btn_gold")
+		_attach_button_juice(ad_btn)
+		ad_btn.pressed.connect(func() -> void:
+			AudioManager.play_ui_click()
+			AdManager.show_rewarded("supply_pod", func() -> void:
+				_claim_supply_pod_boost(boost_id, true)
+			)
+		)
+		btn_row.add_child(ad_btn)
+
+		card.modulate.a = 0.0
+		card.scale = Vector2(0.90, 0.90)
+		var tw: Tween = card.create_tween()
+		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_interval(float(idx) * 0.075)
+		tw.set_parallel(true)
+		tw.tween_property(card, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(card, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _claim_supply_pod_boost(boost_id: String, via_ad: bool) -> void:
+	if not GameManager.apply_supply_pod_boost(boost_id, via_ad):
+		return
+	var fx_col: Color = COL_CYAN if boost_id == "shield_charge" else (UIStyle.COL_EMERALD if boost_id == "full_repair" else COL_GOLD)
+	_effects.spawn_shockwave(Vector2.ZERO, 44.0, 480.0, fx_col, 0.45, 8.0, 0.12)
+	_close_supply_pod_to_upgrades()
+
+
+func _close_supply_pod_to_upgrades() -> void:
+	if _supply_pod_overlay != null and _supply_pod_overlay.visible:
+		_hide_overlay(_supply_pod_overlay)
+	_open_upgrade_selection()
 
 
 # ---------------------------------------------------------------------------
@@ -2220,6 +2413,7 @@ func _build_ui() -> void:
 	_build_upgrades_sheet_overlay()
 	_build_missions_overlay()
 	_build_skins_overlay()
+	_build_supply_pod_overlay()
 	_build_upgrade_overlay()
 	_build_pause_overlay()
 	_build_revive_overlay()
@@ -2401,6 +2595,24 @@ func _build_hud() -> void:
 	_hud_weekly_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UIStyle.apply_label_font(_hud_weekly_label, 17, COL_GOLD, true)
 	_hud_weekly_badge.add_child(_hud_weekly_label)
+
+	# Active 2x Crystals Wave Badge (from Post-Boss Supply Pod)
+	var boost2x_center: CenterContainer = CenterContainer.new()
+	boost2x_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stack.add_child(boost2x_center)
+
+	_hud_2x_wave_badge = PanelContainer.new()
+	_hud_2x_wave_badge.visible = false
+	_hud_2x_wave_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_2x_wave_badge.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_hud_2x_wave_badge.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 18, 6))
+	boost2x_center.add_child(_hud_2x_wave_badge)
+
+	_hud_2x_wave_label = Label.new()
+	_hud_2x_wave_label.text = Localization.t("pod_hud_2x")
+	_hud_2x_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_hud_2x_wave_label, 17, COL_GOLD, false)
+	_hud_2x_wave_badge.add_child(_hud_2x_wave_label)
 
 	# Orbital Anomaly Active Indicator (hidden until Wave 4+ anomaly triggers)
 	var anom_center: CenterContainer = CenterContainer.new()
@@ -3963,6 +4175,109 @@ func _make_skin_card(skin_id: String, is_featured: bool) -> Control:
 		tv.add_child(btn)
 
 	return tile
+
+
+func _build_supply_pod_overlay() -> void:
+	_supply_pod_overlay = _create_modal_backdrop()
+	_ui_layer.add_child(_supply_pod_overlay)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_supply_pod_overlay.add_child(scroll)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll.add_child(center)
+
+	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	panel.name = "Content"
+	panel.custom_minimum_size = Vector2(920.0, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.configure_pixel("panel_popup_gold", 40, 34, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.34), 26)
+	center.add_child(panel)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+
+	var top_bar: HBoxContainer = HBoxContainer.new()
+	top_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_bar.add_theme_constant_override("separation", 14)
+	vb.add_child(top_bar)
+
+	var badge_pill: PanelContainer = PanelContainer.new()
+	badge_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	badge_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_pink", 20, 8))
+	top_bar.add_child(badge_pill)
+
+	_pod_badge_label = Label.new()
+	_pod_badge_label.text = Localization.t("pod_badge")
+	UIStyle.apply_display_font(_pod_badge_label, 19, COL_GOLD, false)
+	badge_pill.add_child(_pod_badge_label)
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_bar.add_child(spacer)
+
+	var wallet_pill: PanelContainer = PanelContainer.new()
+	wallet_pill.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	wallet_pill.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar_gold", 16, 8))
+	top_bar.add_child(wallet_pill)
+
+	var wallet_h: HBoxContainer = HBoxContainer.new()
+	wallet_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	wallet_h.add_theme_constant_override("separation", 8)
+	wallet_pill.add_child(wallet_h)
+	wallet_h.add_child(UIIcons.make_icon_rect("crystal", 24, COL_GOLD))
+
+	_pod_wallet_label = Label.new()
+	_pod_wallet_label.text = "0"
+	UIStyle.apply_display_font(_pod_wallet_label, 22, COL_GOLD, false)
+	wallet_h.add_child(_pod_wallet_label)
+
+	_pod_title_label = Label.new()
+	_pod_title_label.text = Localization.t("pod_title")
+	_pod_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_pod_title_label, 42, COL_GOLD, true)
+	_pod_title_label.add_theme_color_override("font_shadow_color", Color(1.0, 0.82, 0.35, 0.36))
+	_pod_title_label.add_theme_constant_override("shadow_offset_x", 0)
+	_pod_title_label.add_theme_constant_override("shadow_offset_y", 0)
+	_pod_title_label.add_theme_constant_override("shadow_outline_size", 18)
+	vb.add_child(_pod_title_label)
+
+	_pod_sub_label = Label.new()
+	_pod_sub_label.text = Localization.t("pod_subtitle")
+	_pod_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pod_sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIStyle.apply_body_font(_pod_sub_label, 20, UIStyle.COL_TEXT_SUB, true)
+	vb.add_child(_pod_sub_label)
+
+	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
+	rule.setup(COL_GOLD, true)
+	vb.add_child(rule)
+
+	_pod_cards_box = VBoxContainer.new()
+	_pod_cards_box.add_theme_constant_override("separation", 14)
+	vb.add_child(_pod_cards_box)
+
+	var skip_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	skip_btn.text = Localization.t("pod_skip")
+	skip_btn.custom_minimum_size = Vector2(0.0, 88.0)
+	skip_btn.setup_style(COL_CYAN, false, 25, 16, 22, 12, 12.0, 0.22, "", 0, "panel_topbar")
+	_attach_button_juice(skip_btn)
+	skip_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_close_supply_pod_to_upgrades()
+	)
+	_pod_skip_btn = skip_btn
+	vb.add_child(_pod_skip_btn)
 
 
 func _build_upgrade_overlay() -> void:

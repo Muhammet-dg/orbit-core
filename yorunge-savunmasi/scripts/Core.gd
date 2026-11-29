@@ -865,16 +865,20 @@ func _draw() -> void:
 
 
 func _draw_passive_field(primary_col: Color, core_r: float) -> void:
+	# Render Aegis Shield barrier for ANY class whenever shield charges > 0 (e.g. Neon Cyan passive or Supply Pod boost)
+	if GameManager.aegis_shield_charges > 0:
+		var shield_r: float = core_r + 22.0 + sin(_time * 4.2) * 2.5
+		draw_circle(Vector2.ZERO, shield_r, Color(0.0, 0.94, 1.0, 0.08))
+		draw_arc(Vector2.ZERO, shield_r, 0.0, TAU, 48, Color(0.2, 1.45, 1.75, 0.72), 3.0, true)
+		for h_i: int in range(6):
+			var ha: float = -_time * 0.7 + float(h_i) * (TAU / 6.0)
+			draw_arc(Vector2.ZERO, shield_r + 4.0, ha, ha + 0.32, 6, Color(0.5, 1.6, 1.85, 0.85), 2.4, true)
+		if GameManager.aegis_shield_charges >= 2:
+			draw_arc(Vector2.ZERO, shield_r + 10.0, 0.0, TAU, 48, Color(0.65, 1.65, 1.95, 0.55), 2.2, true)
+
 	match GameManager.get_active_core_passive():
 		CoreSkinDatabase.CorePassive.AEGIS_SHIELD:
-			if GameManager.aegis_shield_charges > 0:
-				var shield_r: float = core_r + 22.0 + sin(_time * 4.2) * 2.5
-				draw_circle(Vector2.ZERO, shield_r, Color(0.0, 0.94, 1.0, 0.08))
-				draw_arc(Vector2.ZERO, shield_r, 0.0, TAU, 48, Color(0.2, 1.45, 1.75, 0.72), 3.0, true)
-				# Rotating hexagonal Aegis barrier nodes
-				for h_i: int in range(6):
-					var ha: float = -_time * 0.7 + float(h_i) * (TAU / 6.0)
-					draw_arc(Vector2.ZERO, shield_r + 4.0, ha, ha + 0.32, 6, Color(0.5, 1.6, 1.85, 0.85), 2.4, true)
+			pass
 		CoreSkinDatabase.CorePassive.SOLAR_AURA:
 			var wave_r: float = SOLAR_AURA_RADIUS * (0.94 + 0.06 * sin(_time * 5.0))
 			draw_circle(Vector2.ZERO, wave_r, Color(1.0, 0.45, 0.08, 0.055))

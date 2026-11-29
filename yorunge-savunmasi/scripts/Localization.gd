@@ -194,6 +194,7 @@ const STRINGS: Dictionary = {
 		"ad_place_daily_mission_2x": "2X DAILY REWARD",
 		"ad_place_weekly_attempt": "WEEKLY RETRY",
 		"ad_place_starter_drop": "STARTER DROP",
+		"ad_place_supply_pod": "SUPPLY POD",
 		"ad_simulating": "Simulating AdMob response...",
 		"ad_ready": "REWARD READY!",
 
@@ -233,6 +234,21 @@ const STRINGS: Dictionary = {
 		"anomaly_emp_banner": "★ EMP FIELD! ★",
 		"anomaly_emp_hud": "EMP FIELD  •  ENEMIES SLOWED",
 		"ft_meteor_shatter": "+OVERDRIVE!",
+
+		# Post-Boss Tactical Supply Pod
+		"pod_badge": "BOSS DEFEATED",
+		"pod_title": "TACTICAL SUPPLY POD",
+		"pod_subtitle": "PICK 1 BOOST WITH RUN CRYSTALS OR AD",
+		"pod_shield_title": "+1 AEGIS SHIELD",
+		"pod_shield_desc": "Blocks 1 incoming Core hit (stacks up to 3)",
+		"pod_repair_title": "FULL CORE REPAIR",
+		"pod_repair_desc": "Restores 100% Core HP (+15 Max HP if near full)",
+		"pod_2x_title": "NEXT WAVE 2X CRYSTALS",
+		"pod_2x_desc": "Doubles all crystal pickups throughout the next wave",
+		"pod_free_ad": "FREE (AD)",
+		"pod_free_no_ads": "FREE",
+		"pod_skip": "SKIP  →  UPGRADES",
+		"pod_hud_2x": "★ 2X CRYSTALS WAVE ★",
 	},
 
 	LANG_TR: {
@@ -417,6 +433,7 @@ const STRINGS: Dictionary = {
 		"ad_place_daily_mission_2x": "2X GÜNLÜK ÖDÜL",
 		"ad_place_weekly_attempt": "HAFTALIK EK HAK",
 		"ad_place_starter_drop": "BAŞLANGIÇ DESTEĞİ",
+		"ad_place_supply_pod": "İKMAL KAPSÜLÜ",
 		"ad_simulating": "Reklam yanıtı simüle ediliyor...",
 		"ad_ready": "ÖDÜL HAZIR!",
 
@@ -456,6 +473,21 @@ const STRINGS: Dictionary = {
 		"anomaly_emp_banner": "★ EMP ALANI! ★",
 		"anomaly_emp_hud": "EMP ALANI  •  DÜŞMANLAR YAVAŞLADI",
 		"ft_meteor_shatter": "+AŞIRI YÜK!",
+
+		# Boss Sonrası Taktik İkmal Kapsülü
+		"pod_badge": "BOSS YENİLDİ",
+		"pod_title": "TAKTİK İKMAL KAPSÜLÜ",
+		"pod_subtitle": "KOŞU KRİSTALİ VEYA REKLAMLA 1 TAKVİYE SEÇ",
+		"pod_shield_title": "+1 GEÇİCİ KALKAN",
+		"pod_shield_desc": "Çekirdeğe gelen 1 darbeyi engeller (en fazla 3 yük)",
+		"pod_repair_title": "TAM ÇEKİRDEK ONARIMI",
+		"pod_repair_desc": "Çekirdek canını %100 yeniler (doluya yakınsa +15 Maks Can)",
+		"pod_2x_title": "SONRAKİ DALGA 2X KRİSTAL",
+		"pod_2x_desc": "Gelecek dalga boyunca tüm kristal kazancını ikiye katlar",
+		"pod_free_ad": "ÜCRETSİZ (REKLAM)",
+		"pod_free_no_ads": "ÜCRETSİZ",
+		"pod_skip": "ATLA  →  GELİŞTİRMELER",
+		"pod_hud_2x": "★ 2X KRİSTAL DALGASI ★",
 	},
 }
 
