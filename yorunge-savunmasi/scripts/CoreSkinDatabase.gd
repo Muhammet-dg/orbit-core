@@ -269,26 +269,23 @@ class SkinPreview:
 		draw_circle(c, s * 0.88, Color(accent.r, accent.g, accent.b, 0.12))
 		draw_arc(c, s * 0.88, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.36), 1.8, true)
 
-		# Left/Bottom-Left: Rotating Pixel-Art Core Tower (Lv.1..3)
-		var core_tier: int = CoreSkinDatabase.ship_tier_to_core_tier(preview_tier)
-		var core_tex: Texture2D = CoreSkinDatabase.get_core_texture(skin_id, core_tier)
-		var core_center: Vector2 = Vector2(c.x - s * 0.30, c.y + s * 0.14)
-		var core_dim: float = minf(size.x, size.y) * 0.54
-		if core_tex != null:
-			draw_set_transform(core_center, _time * 0.35, Vector2.ONE)
-			draw_texture_rect(core_tex, Rect2(-core_dim * 0.5, -core_dim * 0.5, core_dim, core_dim), false)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-		# Right/Top-Right: Hovering Pixel-Art Spaceship (Lv.1..5)
+		# Hero Centered Pixel-Art Spacecraft (Lv.1..5) with glowing thruster shimmer
 		var ship_tex: Texture2D = CoreSkinDatabase.get_ship_texture(skin_id, preview_tier)
 		if ship_tex != null:
 			var tex_sz: Vector2 = ship_tex.get_size()
 			if tex_sz.x > 0.0 and tex_sz.y > 0.0:
-				var max_dim: float = minf(size.x, size.y) * 0.64
+				var max_dim: float = minf(size.x, size.y) * 0.78
 				var scale_f: float = max_dim / maxf(tex_sz.x, tex_sz.y)
 				var draw_sz: Vector2 = tex_sz * scale_f
-				var bob_y: float = sin(_time * 3.4) * 2.5
-				var ship_center: Vector2 = Vector2(c.x + s * 0.34, c.y - s * 0.08 + bob_y)
+				var bob_y: float = sin(_time * 3.4) * 3.0
+				var ship_center: Vector2 = Vector2(c.x, c.y - s * 0.06 + bob_y)
+				var flame_h: float = (14.0 + 4.0 * sin(_time * 24.0))
+				var flame_top: Vector2 = Vector2(ship_center.x, ship_center.y + draw_sz.y * 0.40)
+				draw_colored_polygon(PackedVector2Array([
+					flame_top + Vector2(-7.0, 0.0),
+					flame_top + Vector2(7.0, 0.0),
+					flame_top + Vector2(0.0, flame_h),
+				]), Color(accent.r, accent.g, accent.b, 0.72))
 				var draw_pos: Vector2 = ship_center - draw_sz * 0.5
 				draw_texture_rect(ship_tex, Rect2(draw_pos, draw_sz), false)
 				return

@@ -97,11 +97,19 @@ func _process(delta: float) -> void:
 	_time += delta
 	var hx: float = _field_half.x
 	var hy: float = _field_half.y
+	var is_playing: bool = GameManager.state == GameManager.GameState.PLAYING
 
 	for star: Dictionary in _stars:
 		var pos: Vector2 = star["pos"] as Vector2
 		var vel: Vector2 = star["vel"] as Vector2
-		pos += vel * delta
+		if is_playing:
+			# Crisp downward vertical spaceflight parallax during gameplay
+			var sz_i: int = int(star["size"])
+			var scroll_y: float = (150.0 if sz_i >= 3 else 78.0) * (1.45 if GameManager.overdrive_active else 1.0)
+			pos.y += scroll_y * delta
+			pos.x += vel.x * 0.25 * delta
+		else:
+			pos += vel * delta
 		if pos.y > hy:
 			pos.y = -hy
 		elif pos.y < -hy:

@@ -16,7 +16,7 @@ signal boss_hp_changed(current_hp: float, max_hp: float)
 signal boss_minion_requested(spawn_pos: Vector2)
 signal armor_shattered(world_pos: Vector2, color: Color)
 
-const CORE_COLLISION_RADIUS: float = 58.0
+const CORE_COLLISION_RADIUS: float = 34.0
 
 var enemy_type: EnemyType = EnemyType.SWARM
 var max_hp: float = 20.0
@@ -129,7 +129,7 @@ func setup(type: EnemyType, wave: int, spawn_pos: Vector2, initial_impulse: Vect
 	circle.radius = radius + 4.0
 	_collision_shape.shape = circle
 
-	_visual_angle = (-global_position).angle()
+	_visual_angle = PI * 0.5
 	if enemy_type == EnemyType.BOSS:
 		boss_hp_changed.emit(hp, max_hp)
 	queue_redraw()
@@ -161,32 +161,47 @@ func _physics_process(delta: float) -> void:
 	if _boss_hit_cooldown > 0.0:
 		_boss_hit_cooldown = maxf(0.0, _boss_hit_cooldown - delta)
 
-	var dist: float = global_position.length()
-	var to_core: Vector2 = (-global_position / maxf(dist, 0.001))
-	var tangent: Vector2 = Vector2(-to_core.y, to_core.x)
+	var vis_size: Vector2 = get_viewport().get_visible_rect().size
+	if vis_size.x <= 10.0 or vis_size.y <= 10.0:
+		vis_size = Vector2(1080.0, 1920.0)
+	var half_w: float = vis_size.x * 0.5
+	var half_h: float = vis_size.y * 0.5
+
+	var player_pos: Vector2 = GameManager.player_position
 	var effective_speed: float = move_speed * _slow_factor
-	var desired_vel: Vector2 = to_core * effective_speed
+	var desired_vel: Vector2 = Vector2.DOWN * effective_speed
 
 	match enemy_type:
 		EnemyType.SWARM, EnemyType.MINI_SPLITTER:
-			_visual_angle = to_core.angle()
+			var steer_x: float = clampf((player_pos.x - global_position.x) * 0.0022, -0.58, 0.58)
+			desired_vel = Vector2(steer_x, 1.0).normalized() * effective_speed
+			_visual_angle = desired_vel.angle()
 		EnemyType.TANK:
+			var drift_x: float = clampf((player_pos.x - global_position.x) * 0.00075, -0.22, 0.22)
+			desired_vel = Vector2(drift_x, 1.0).normalized() * effective_speed
 			_visual_angle += 0.65 * _spin_dir * delta
 		EnemyType.SPLITTER:
+			var sp_x: float = clampf((player_pos.x - global_position.x) * 0.0014, -0.38, 0.38)
+			desired_vel = Vector2(sp_x, 1.0).normalized() * effective_speed
 			_visual_angle += 1.65 * _spin_dir * delta
 		EnemyType.ORBITER:
-			var wave_strength: float = clampf((dist - 110.0) / 300.0, 0.2, 1.0)
-			var lateral: float = sin(_age * _weave_freq + _weave_phase) * 1.15 * wave_strength
-			desired_vel = (to_core * 0.85 + tangent * lateral).normalized() * effective_speed
+			var sway: float = cos(_age * _weave_freq + _weave_phase) * 1.12
+			desired_vel = Vector2(sway, 0.90).normalized() * effective_speed
 			_visual_angle += 2.3 * _spin_dir * delta
 		EnemyType.BOSS:
 			_boss_armor_angle += 1.45 * _boss_orbit_dir * delta
 			_visual_angle -= 0.45 * _boss_orbit_dir * delta
-			if dist > 380.0:
-				desired_vel = (to_core * 0.92 + tangent * 0.35 * _boss_orbit_dir).normalized() * (effective_speed * 1.35)
+			var patrol_y: float = -half_h * 0.44 + sin(_age * 1.4) * 36.0
+			var patrol_limit_x: float = half_w * 0.62
+			if global_position.y < patrol_y - 24.0:
+				desired_vel = Vector2(0.0, 1.0) * (effective_speed * 2.15)
 			else:
-				# Spiral slowly inward while orbiting heroically
-				desired_vel = (tangent * 0.94 * _boss_orbit_dir + to_core * 0.22).normalized() * (effective_speed * 1.45)
+				if global_position.x > patrol_limit_x:
+					_boss_orbit_dir = -1.0
+				elif global_position.x < -patrol_limit_x:
+					_boss_orbit_dir = 1.0
+				var dy: float = clampf((patrol_y - global_position.y) * 2.0, -90.0, 90.0)
+				desired_vel = Vector2(_boss_orbit_dir * (effective_speed * 2.25), dy)
 
 			_boss_minion_timer -= delta
 			if _boss_minion_timer <= 0.0:
@@ -196,18 +211,37 @@ func _physics_process(delta: float) -> void:
 	_knockback_vel *= exp(-9.5 * delta)
 	global_position += (desired_vel + _knockback_vel) * delta
 
-	# Core impact check
-	var impact_dist: float = CORE_COLLISION_RADIUS + radius * 0.82
-	if global_position.length() <= impact_dist:
+	# Keep enemies cleanly inside horizontal screen margins
+	var side_pad: float = radius + 22.0
+	if global_position.x < -half_w + side_pad:
+		global_position.x = -half_w + side_pad
+		if _knockback_vel.x < 0.0:
+			_knockback_vel.x = 0.0
+	elif global_position.x > half_w - side_pad:
+		global_position.x = half_w - side_pad
+		if _knockback_vel.x > 0.0:
+			_knockback_vel.x = 0.0
+
+	# Player spacecraft collision check
+	var impact_dist: float = CORE_COLLISION_RADIUS + radius * 0.78
+	if global_position.distance_to(player_pos) <= impact_dist:
 		_on_hit_core()
+		return
+
+	# Bottom defense-line breach check (non-boss enemies flying past bottom edge)
+	if enemy_type != EnemyType.BOSS and global_position.y > half_h + radius + 64.0:
+		GameManager.damage_core(contact_damage * 0.5)
+		_alive = false
+		died.emit(self)
+		queue_free()
+		return
 
 	queue_redraw()
 
 
 func _spawn_boss_minions() -> void:
-	for i: int in range(2):
-		var offset_angle: float = _boss_armor_angle + float(i) * PI
-		var spawn_pos: Vector2 = global_position + Vector2.RIGHT.rotated(offset_angle) * (radius + 26.0)
+	for side: float in [-1.0, 1.0]:
+		var spawn_pos: Vector2 = global_position + Vector2(side * (radius + 32.0), radius * 0.45)
 		boss_minion_requested.emit(spawn_pos)
 
 
@@ -218,10 +252,10 @@ func _on_hit_core() -> void:
 		if _boss_hit_cooldown <= 0.0:
 			GameManager.damage_core(contact_damage)
 			_boss_hit_cooldown = 1.05
-			var push_dir: Vector2 = global_position.normalized()
+			var push_dir: Vector2 = (global_position - GameManager.player_position).normalized()
 			if push_dir == Vector2.ZERO:
 				push_dir = Vector2.UP
-			_knockback_vel = push_dir * 420.0
+			_knockback_vel = push_dir * 380.0
 		return
 
 	GameManager.damage_core(contact_damage)

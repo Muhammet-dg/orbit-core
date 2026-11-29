@@ -161,11 +161,13 @@ func _spawn_next_from_queue() -> void:
 	_living_enemies += 1
 	spawn_enemy_requested.emit(next_type, _wave_number, pos)
 
-	# Occasionally spawn a paired Swarm wingman in later waves to create exciting packs
-	if next_type == Enemy.EnemyType.SWARM and not _spawn_queue.is_empty() and _spawn_queue[0] == Enemy.EnemyType.SWARM and _wave_number >= 2 and randf() < 0.42:
+	# Occasionally spawn a paired Swarm wingman in formation from the top
+	if next_type == Enemy.EnemyType.SWARM and not _spawn_queue.is_empty() and _spawn_queue[0] == Enemy.EnemyType.SWARM and _wave_number >= 2 and randf() < 0.45:
 		var wing_type: Enemy.EnemyType = _spawn_queue.pop_front() as Enemy.EnemyType
-		var perp: Vector2 = Vector2(-pos.y, pos.x).normalized()
-		var wing_pos: Vector2 = pos + perp * randf_range(-95.0, 95.0)
+		var vis_size: Vector2 = get_viewport().get_visible_rect().size
+		var half_w: float = maxf(460.0, vis_size.x * 0.5)
+		var wing_x: float = clampf(pos.x + randf_range(-115.0, 115.0), -half_w + 72.0, half_w - 72.0)
+		var wing_pos: Vector2 = Vector2(wing_x, pos.y - randf_range(36.0, 70.0))
 		_living_enemies += 1
 		spawn_enemy_requested.emit(wing_type, _wave_number, wing_pos)
 
@@ -264,21 +266,17 @@ func _build_wave_queue(wave: int) -> Array[int]:
 
 func _get_edge_spawn_position() -> Vector2:
 	var vis_size: Vector2 = get_viewport().get_visible_rect().size
-	var half_w: float = vis_size.x * 0.5 + 84.0
-	var half_h: float = vis_size.y * 0.5 + 84.0
-
-	# Pick a side weighted smoothly around the full perimeter
-	var side_roll: float = randf()
-	if side_roll < 0.30:
-		return Vector2(randf_range(-half_w * 0.9, half_w * 0.9), -half_h)
-	elif side_roll < 0.60:
-		return Vector2(randf_range(-half_w * 0.9, half_w * 0.9), half_h)
-	elif side_roll < 0.80:
-		return Vector2(-half_w, randf_range(-half_h * 0.85, half_h * 0.85))
-	else:
-		return Vector2(half_w, randf_range(-half_h * 0.85, half_h * 0.85))
+	if vis_size.x <= 10.0 or vis_size.y <= 10.0:
+		vis_size = Vector2(1080.0, 1920.0)
+	var half_w: float = vis_size.x * 0.5
+	var half_h: float = vis_size.y * 0.5
+	# Spawn cleanly across the TOP perimeter for vertical space shooter waves
+	var spawn_x: float = randf_range(-half_w + 78.0, half_w - 78.0)
+	return Vector2(spawn_x, -(half_h + 84.0))
 
 
 func _get_top_boss_spawn_position() -> Vector2:
 	var vis_size: Vector2 = get_viewport().get_visible_rect().size
-	return Vector2(0.0, -(vis_size.y * 0.5 + 120.0))
+	if vis_size.x <= 10.0 or vis_size.y <= 10.0:
+		vis_size = Vector2(1080.0, 1920.0)
+	return Vector2(0.0, -(vis_size.y * 0.5 + 130.0))

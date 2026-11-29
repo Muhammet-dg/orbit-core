@@ -5,9 +5,9 @@ signal impact_fx_requested(world_pos: Vector2, color: Color, is_crit: bool)
 signal ricochet_fx_requested(world_pos: Vector2, color: Color)
 signal splash_explosion_requested(world_pos: Vector2, radius: float, color: Color)
 
-const SPEED: float = 1380.0
+const SPEED: float = 1520.0
 const MAX_LIFETIME: float = 2.6
-const MAX_DISTANCE: float = 1450.0
+const MAX_DISTANCE: float = 2200.0
 const RICOCHET_RADIUS: float = 560.0
 const MORTAR_SPLASH_RADIUS: float = 132.0
 const TRAIL_POINTS: int = 7
@@ -19,7 +19,8 @@ var ricochet_left: int = 0
 var is_prismatic: bool = false
 var weapon_style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER
 
-var _direction: Vector2 = Vector2.RIGHT
+var _direction: Vector2 = Vector2.UP
+var _spawn_origin: Vector2 = Vector2.ZERO
 var _speed: float = SPEED
 var _max_lifetime: float = MAX_LIFETIME
 var _max_distance: float = MAX_DISTANCE
@@ -44,6 +45,7 @@ func _ready() -> void:
 
 func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int, ricochet: int, style: int = CoreSkinDatabase.WeaponStyle.PULSE_BLASTER) -> void:
 	global_position = spawn_pos
+	_spawn_origin = spawn_pos
 	_direction = dir.normalized()
 	rotation = _direction.angle()
 	damage = dmg
@@ -65,20 +67,20 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 
 	match weapon_style:
 		CoreSkinDatabase.WeaponStyle.SOLAR_SCATTER:
-			_speed = 1220.0
-			_max_lifetime = 0.72
-			_max_distance = 660.0
+			_speed = 1320.0
+			_max_lifetime = 0.85
+			_max_distance = 920.0
 			_knockback_mult = 1.85
 		CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
-			_speed = 920.0
-			_max_lifetime = 2.4
-			_max_distance = 980.0
+			_speed = 980.0
+			_max_lifetime = 2.6
+			_max_distance = 1650.0
 			_knockback_mult = 0.75
 			pierce_left = 8 + pierce
 		CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
-			_speed = 860.0
-			_max_lifetime = 2.4
-			_max_distance = 1350.0
+			_speed = 960.0
+			_max_lifetime = 2.6
+			_max_distance = 2150.0
 			_knockback_mult = 1.35
 
 	_speed *= GameManager.get_anomaly_projectile_speed_mult()
@@ -116,18 +118,18 @@ func _physics_process(delta: float) -> void:
 					_glaive_returning = true
 					_hit_target_ids.clear()  # Slice enemies a second time on return sweep!
 			else:
-				var to_core: Vector2 = -global_position
-				var dist_core: float = to_core.length()
-				if dist_core <= 56.0:
+				var to_ship: Vector2 = GameManager.player_position - global_position
+				var dist_ship: float = to_ship.length()
+				if dist_ship <= 48.0:
 					_destroyed = true
 					queue_free()
 					return
-				var ret_dir: Vector2 = to_core / maxf(dist_core, 0.001)
-				var ret_time: float = _lifetime - _glaive_outbound_time
-				var ret_spd: float = minf(1220.0, 420.0 + ret_time * 1300.0)
+				var ret_dir: Vector2 = to_ship / maxf(dist_ship, 0.001)
+				var ret_time: float = maxf(0.0, _lifetime - _glaive_outbound_time)
+				var ret_spd: float = minf(1320.0, 460.0 + ret_time * 1350.0)
 				var curve_side: Vector2 = Vector2(-ret_dir.y, ret_dir.x) * (-_glaive_curve_sign)
 				var curve_fade: float = clampf(1.0 - ret_time * 1.4, 0.0, 1.0)
-				_direction = (ret_dir + curve_side * (0.36 * curve_fade)).normalized()
+				_direction = (ret_dir + curve_side * (0.34 * curve_fade)).normalized()
 				global_position += _direction * ret_spd * delta
 				rotation = _direction.angle()
 		_:
@@ -142,7 +144,7 @@ func _physics_process(delta: float) -> void:
 	if _trail.size() > TRAIL_POINTS:
 		_trail.pop_back()
 
-	if _lifetime >= _max_lifetime or global_position.length() > _max_distance:
+	if _lifetime >= _max_lifetime or global_position.distance_to(_spawn_origin) > _max_distance or absf(global_position.y) > 1450.0 or absf(global_position.x) > 1050.0:
 		_destroyed = true
 		queue_free()
 		return

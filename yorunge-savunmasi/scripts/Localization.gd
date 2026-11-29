@@ -14,7 +14,7 @@ static var current_language: String = LANG_EN
 const STRINGS: Dictionary = {
 	LANG_EN: {
 		# Main Menu
-		"menu_subtitle": "DRAG TO ORBIT  •  AUTO-FIRE DEFENSE",
+		"menu_subtitle": "DRAG TO FLY  •  AUTO-FIRE SPACE SHOOTER",
 		"menu_best_wave": "Best: Wave %d",
 		"menu_play": "PLAY",
 		"menu_upgrades": "UPGRADES",
@@ -75,10 +75,10 @@ const STRINGS: Dictionary = {
 		"mission_fallback": "DAILY GOAL",
 
 		# Skins Overlay (Proper names kept unchanged!)
-		"skins_title": "SHIP & CORE SKINS",
-		"skins_subtitle": "5 CLASS SETS  •  UNIQUE WEAPON, SHIP & CORE PASSIVE",
+		"skins_title": "SPACECRAFT SKINS",
+		"skins_subtitle": "5 STARFIGHTERS  •  UNIQUE WEAPON & PASSIVE",
 		"skins_weapon_fmt": "WEAPON: %s",
-		"skins_core_fmt": "CORE: %s",
+		"skins_core_fmt": "PASSIVE: %s",
 		"skins_equipped": "EQUIPPED",
 		"skins_equip": "EQUIP",
 		"skins_unlock_fmt": "UNLOCK  %d",
@@ -86,7 +86,7 @@ const STRINGS: Dictionary = {
 		# HUD & Banners & Floating Text
 		"hud_wave_fmt": "WAVE %d",
 		"hud_score": "SCORE",
-		"hud_core_hp": "CORE HP",
+		"hud_core_hp": "SHIP HP",
 		"hud_boss_bar": "BOSS  •  ORBITAL DREADNOUGHT",
 		"hud_streak_lost": "STREAK LOST",
 		"hud_streak_up": "STREAK x%.1f!",
@@ -282,7 +282,7 @@ const STRINGS: Dictionary = {
 
 	LANG_TR: {
 		# Ana Menü
-		"menu_subtitle": "YÖRÜNGEDE SÜRÜKLE  •  OTOMATİK SAVUNMA",
+		"menu_subtitle": "SÜRÜKLEYEREK UÇ  •  OTOMATİK ATEŞLİ UZAY SAVAŞI",
 		"menu_best_wave": "En İyi: Dalga %d",
 		"menu_play": "OYNA",
 		"menu_upgrades": "GELİŞTİRME",
@@ -342,11 +342,11 @@ const STRINGS: Dictionary = {
 		"mission_act_comet_1": "1 İKMAL YILDIZI YOK ET",
 		"mission_fallback": "GÜNLÜK HEDEF",
 
-		# Kostümler (Özel skin, silah ve kule isimleri korunur!)
-		"skins_title": "GEMİ VE KULE KOSTÜMLERİ",
-		"skins_subtitle": "5 SINIF SETİ  •  ÖZEL SİLAH, GEMİ VE KULE PASİFİ",
+		# Kostümler (Özel skin, silah ve pasif isimleri korunur!)
+		"skins_title": "UZAY ARACI KOSTÜMLERİ",
+		"skins_subtitle": "5 SAVAŞ GEMİSİ  •  ÖZEL SİLAH VE PASİF",
 		"skins_weapon_fmt": "SİLAH: %s",
-		"skins_core_fmt": "KULE: %s",
+		"skins_core_fmt": "PASİF: %s",
 		"skins_equipped": "SEÇİLİ",
 		"skins_equip": "SEÇ",
 		"skins_unlock_fmt": "AÇ  %d",
@@ -354,7 +354,7 @@ const STRINGS: Dictionary = {
 		# Oyun İçi HUD, Duyurular ve Uçan Yazılar
 		"hud_wave_fmt": "DALGA %d",
 		"hud_score": "SKOR",
-		"hud_core_hp": "ÇEKİRDEK CANI",
+		"hud_core_hp": "GEMİ CANI",
 		"hud_boss_bar": "BOSS  •  ORBITAL DREADNOUGHT",
 		"hud_streak_lost": "SERİ BOZULDU",
 		"hud_streak_up": "SERİ x%.1f!",

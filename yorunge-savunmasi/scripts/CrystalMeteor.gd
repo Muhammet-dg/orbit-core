@@ -42,20 +42,19 @@ func setup(wave: int, viewport_size: Vector2, lane_seed: int = 0) -> void:
 	for i: int in range(7):
 		_shape_radii.append(RADIUS * randf_range(0.84, 1.12))
 
-	# Diagonal tangent flyby across the arena (never collides with Core)
+	# Diagonal flyby from top-left or top-right across the upper/mid arena
 	var half_w: float = maxf(480.0, viewport_size.x * 0.5)
 	var half_h: float = maxf(800.0, viewport_size.y * 0.5)
-	var tangent_dist: float = randf_range(240.0, minf(440.0, half_w - 65.0))
-	var base_angle: float = float(lane_seed) * 1.18 + randf_range(-0.35, 0.35)
-	var normal_dir: Vector2 = Vector2(cos(base_angle), sin(base_angle))
-	var tangent_sign: float = 1.0 if (lane_seed % 2 == 0) else -1.0
-	var travel_dir: Vector2 = Vector2(-normal_dir.y, normal_dir.x) * tangent_sign
+	var from_left: bool = (lane_seed % 2 == 0)
+	var start_x: float = -(half_w + 110.0) if from_left else (half_w + 110.0)
+	var start_y: float = randf_range(-half_h * 0.72, -half_h * 0.18)
+	var end_y: float = start_y + randf_range(240.0, 520.0)
+	var travel_dir: Vector2 = Vector2(-start_x * 2.0, end_y - start_y).normalized()
 
-	var start_dist: float = maxf(half_w, half_h) + 150.0
-	var closest_point: Vector2 = normal_dir * tangent_dist
-	global_position = closest_point - travel_dir * start_dist
-	_velocity = travel_dir * randf_range(285.0, 355.0)
-	_exit_limit_sq = (start_dist + 240.0) * (start_dist + 240.0)
+	global_position = Vector2(start_x, start_y)
+	_velocity = travel_dir * randf_range(275.0, 345.0)
+	var exit_lim: float = maxf(half_w, half_h) + 300.0
+	_exit_limit_sq = exit_lim * exit_lim
 
 	_trail.clear()
 	for _i: int in range(TRAIL_POINTS):

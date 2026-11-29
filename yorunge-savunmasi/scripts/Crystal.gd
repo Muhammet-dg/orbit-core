@@ -39,16 +39,20 @@ func _process(delta: float) -> void:
 	_age += delta
 	_spin_angle += _spin_speed * delta
 
-	var dist_to_core: float = global_position.length()
-	if not _magnetized and (force_collect or (_age > 0.16 and dist_to_core <= GameManager.get_effective_magnet_range())):
+	var player_pos: Vector2 = GameManager.player_position
+	var to_ship: Vector2 = player_pos - global_position
+	var dist_to_ship: float = to_ship.length()
+	var vis_half_h: float = maxf(800.0, get_viewport().get_visible_rect().size.y * 0.5)
+
+	if not _magnetized and (force_collect or global_position.y > vis_half_h - 60.0 or (_age > 0.16 and dist_to_ship <= GameManager.get_effective_magnet_range())):
 		_magnetized = true
 
 	if _magnetized:
-		_pull_speed = minf(1450.0, _pull_speed + 1850.0 * delta)
-		var to_core: Vector2 = -global_position.normalized()
-		_velocity = _velocity.lerp(to_core * _pull_speed, 1.0 - exp(-14.0 * delta))
+		_pull_speed = minf(1550.0, _pull_speed + 1950.0 * delta)
+		var pull_dir: Vector2 = to_ship / maxf(dist_to_ship, 0.001)
+		_velocity = _velocity.lerp(pull_dir * _pull_speed, 1.0 - exp(-15.0 * delta))
 		global_position += _velocity * delta
-		if global_position.length() <= 50.0:
+		if global_position.distance_to(player_pos) <= 46.0:
 			var gained: int = GameManager.add_run_crystals(value)
 			AudioManager.play_crystal()
 			collected.emit(global_position, _color, gained)
@@ -57,9 +61,8 @@ func _process(delta: float) -> void:
 	else:
 		_velocity *= exp(-5.2 * delta)
 		global_position += _velocity * delta
-		# Gentle drift inward if far out so crystals never stay stuck forever
-		if dist_to_core > 90.0:
-			global_position += -global_position.normalized() * 14.0 * delta
+		# Gentle downward space drift toward the player's lower flight zone
+		global_position.y += 95.0 * delta
 
 	queue_redraw()
 

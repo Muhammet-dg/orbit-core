@@ -102,6 +102,7 @@ var score_multiplier: float = 1.0
 # Visual Spacecraft Evolution Tier (1..5) & Active Class Core Passive state
 var ship_tier: int = 1
 var aegis_shield_charges: int = 0
+var player_position: Vector2 = Vector2.ZERO
 
 # Weekly Mutator & Starter Drop AD state
 var is_weekly_run: bool = false

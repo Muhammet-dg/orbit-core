@@ -34,20 +34,19 @@ func setup(wave: int, viewport_size: Vector2) -> void:
 	_alive = true
 	_age = 0.0
 
-	# Compute tangent flyby path that cleanly crosses the visible screen without hitting Core
-	var half_w: float = viewport_size.x * 0.5
-	var half_h: float = viewport_size.y * 0.5
-	var tangent_dist: float = randf_range(330.0, minf(430.0, half_w - 75.0))
-	var normal_angle: float = randf() * TAU
-	var normal_dir: Vector2 = Vector2(cos(normal_angle), sin(normal_angle))
-	var tangent_sign: float = 1.0 if randf() > 0.5 else -1.0
-	var travel_dir: Vector2 = Vector2(-normal_dir.y, normal_dir.x) * tangent_sign
+	# Sweep smoothly across the upper-to-mid arena so upward-firing spacecraft can intercept it
+	var half_w: float = maxf(460.0, viewport_size.x * 0.5)
+	var half_h: float = maxf(800.0, viewport_size.y * 0.5)
+	var from_left: bool = randf() > 0.5
+	var start_x: float = -(half_w + 130.0) if from_left else (half_w + 130.0)
+	var start_y: float = randf_range(-half_h * 0.62, -half_h * 0.14)
+	var end_y: float = start_y + randf_range(-160.0, 220.0)
+	var travel_vec: Vector2 = Vector2(-start_x * 2.0, end_y - start_y).normalized()
 
-	var start_dist: float = maxf(half_w, half_h) + 180.0
-	var closest_point: Vector2 = normal_dir * tangent_dist
-	global_position = closest_point - travel_dir * start_dist
-	_velocity = travel_dir * BASE_SPEED
-	_exit_limit_sq = (start_dist + 260.0) * (start_dist + 260.0)
+	global_position = Vector2(start_x, start_y)
+	_velocity = travel_vec * BASE_SPEED
+	var exit_lim: float = maxf(half_w, half_h) + 320.0
+	_exit_limit_sq = exit_lim * exit_lim
 
 	_trail.clear()
 	for _i: int in range(TRAIL_POINTS):

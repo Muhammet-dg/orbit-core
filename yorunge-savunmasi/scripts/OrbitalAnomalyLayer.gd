@@ -29,10 +29,11 @@ func reset_visuals() -> void:
 func trigger_emp_pulse(zap_positions: Array[Vector2]) -> void:
 	_emp_pulse_wave = 1.0
 	_emp_arcs.clear()
+	var origin: Vector2 = GameManager.player_position
 	var count: int = mini(zap_positions.size(), 8)
 	for i: int in range(count):
 		var target_pos: Vector2 = zap_positions[i]
-		var pts: PackedVector2Array = _build_jagged_arc(Vector2.ZERO, target_pos, 5)
+		var pts: PackedVector2Array = _build_jagged_arc(origin, target_pos, 5)
 		_emp_arcs.append({
 			"pts": pts,
 			"age": 0.0,
@@ -136,12 +137,13 @@ func _draw_emp_field(half_w: float, half_h: float) -> void:
 		draw_arc(Vector2.ZERO, field_r, ang, ang + 0.42, 12, Color(0.30, 1.48, 1.75, 0.26 * a), 3.4, true)
 	draw_arc(Vector2.ZERO, field_r * 0.58, 0.0, TAU, 56, Color(0.45, 1.32, 1.75, 0.14 * a), 2.2, true)
 
-	# Expanding EMP pulse ring on each zap tick
+	# Expanding EMP pulse ring centered on moving spacecraft
 	if _emp_pulse_wave > 0.01:
+		var origin: Vector2 = GameManager.player_position
 		var prog: float = 1.0 - _emp_pulse_wave
-		var pr: float = lerpf(90.0, maxf(half_w, half_h) * 0.98, prog)
-		draw_arc(Vector2.ZERO, pr, 0.0, TAU, 64, Color(0.45, 1.62, 1.85, _emp_pulse_wave * 0.42), 8.0, true)
-		draw_arc(Vector2.ZERO, pr, 0.0, TAU, 64, Color(0.95, 1.0, 1.0, _emp_pulse_wave * 0.55), 2.4, true)
+		var pr: float = lerpf(70.0, maxf(half_w, half_h) * 0.98, prog)
+		draw_arc(origin, pr, 0.0, TAU, 64, Color(0.45, 1.62, 1.85, _emp_pulse_wave * 0.42), 8.0, true)
+		draw_arc(origin, pr, 0.0, TAU, 64, Color(0.95, 1.0, 1.0, _emp_pulse_wave * 0.55), 2.4, true)
 
 	# Jagged EMP lightning arcs to zapped enemies
 	for arc: Dictionary in _emp_arcs:

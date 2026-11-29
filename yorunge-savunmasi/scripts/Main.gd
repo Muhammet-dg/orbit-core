@@ -48,6 +48,11 @@ var _vignette_mat: ShaderMaterial
 var _vignette_rect: ColorRect
 var _virtual_joystick: OrbitJoystick
 var _hud_joystick_anchor: Control
+var _drag_active: bool = false
+var _drag_touch_index: int = -1
+var _drag_mouse_active: bool = false
+var _drag_last_screen_pos: Vector2 = Vector2.ZERO
+var _use_mouse_drag_fallback: bool = false
 
 # Main Menu UI refs
 var _menu_root: Control
@@ -231,6 +236,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().quit_on_go_back = false
 	_effects.camera = _camera
+	_use_mouse_drag_fallback = (not OS.has_feature("mobile")) and (not bool(ProjectSettings.get_setting("input_devices/pointing/emulate_touch_from_mouse", false)))
 
 	_anomaly_layer = OrbitalAnomalyLayer.new()
 	_world.add_child(_anomaly_layer)
@@ -249,8 +255,7 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		if not is_node_ready():
 			return
-		if _virtual_joystick != null:
-			_virtual_joystick.reset_input()
+		_reset_ship_drag()
 		SaveManager.save_data()
 		if GameManager.state == GameManager.GameState.PLAYING and not _death_sequence_running and not AdManager.is_ad_showing():
 			_open_pause_menu()
@@ -330,15 +335,46 @@ func _process(delta: float) -> void:
 			_finalize_game_over()
 
 
+func _reset_ship_drag() -> void:
+	_drag_active = false
+	_drag_touch_index = -1
+	_drag_mouse_active = false
+	if _virtual_joystick != null:
+		_virtual_joystick.reset_input()
+
+
+func _screen_delta_to_world_delta(screen_delta: Vector2) -> Vector2:
+	var inv: Transform2D = get_viewport().get_canvas_transform().affine_inverse()
+	return inv.basis_xform(screen_delta)
+
+
 func _input(event: InputEvent) -> void:
-	if _virtual_joystick == null:
+	if not _drag_active:
 		return
 	if AdManager.is_ad_showing() or GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
-		if _virtual_joystick.is_tracking_event(event):
-			_virtual_joystick.reset_input()
+		_reset_ship_drag()
 		return
-	if _virtual_joystick.is_tracking_event(event):
-		_virtual_joystick.update_tracked_input(event)
+
+	if event is InputEventScreenTouch:
+		var touch_ev: InputEventScreenTouch = event as InputEventScreenTouch
+		if touch_ev.index == _drag_touch_index and not touch_ev.pressed:
+			_reset_ship_drag()
+	elif event is InputEventScreenDrag:
+		var drag_ev: InputEventScreenDrag = event as InputEventScreenDrag
+		if drag_ev.index == _drag_touch_index:
+			var s_delta: Vector2 = drag_ev.position - _drag_last_screen_pos
+			_drag_last_screen_pos = drag_ev.position
+			_core.move_by_world_delta(_screen_delta_to_world_delta(s_delta) * 1.18)
+	elif _use_mouse_drag_fallback and _drag_mouse_active:
+		if event is InputEventMouseButton:
+			var mb_ev: InputEventMouseButton = event as InputEventMouseButton
+			if mb_ev.button_index == MOUSE_BUTTON_LEFT and not mb_ev.pressed:
+				_reset_ship_drag()
+		elif event is InputEventMouseMotion:
+			var mm_ev: InputEventMouseMotion = event as InputEventMouseMotion
+			var s_delta: Vector2 = mm_ev.position - _drag_last_screen_pos
+			_drag_last_screen_pos = mm_ev.position
+			_core.move_by_world_delta(_screen_delta_to_world_delta(s_delta) * 1.18)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -374,14 +410,25 @@ func _unhandled_input(event: InputEvent) -> void:
 	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
 		return
 
-	if _virtual_joystick != null:
-		_virtual_joystick.try_begin_input(event)
+	if not _drag_active:
+		if event is InputEventScreenTouch:
+			var touch_ev: InputEventScreenTouch = event as InputEventScreenTouch
+			if touch_ev.pressed:
+				_drag_active = true
+				_drag_touch_index = touch_ev.index
+				_drag_mouse_active = false
+				_drag_last_screen_pos = touch_ev.position
+		elif _use_mouse_drag_fallback and event is InputEventMouseButton:
+			var mb_ev: InputEventMouseButton = event as InputEventMouseButton
+			if mb_ev.button_index == MOUSE_BUTTON_LEFT and mb_ev.pressed:
+				_drag_active = true
+				_drag_touch_index = -1
+				_drag_mouse_active = true
+				_drag_last_screen_pos = mb_ev.position
 
 
-func _on_joystick_aim_direction(dir: Vector2) -> void:
-	if GameManager.state != GameManager.GameState.PLAYING or _death_sequence_running:
-		return
-	_core.set_aim_direction(dir)
+func _on_joystick_aim_direction(_dir: Vector2) -> void:
+	pass
 
 
 # ---------------------------------------------------------------------------
@@ -474,7 +521,7 @@ func _apply_safe_area_margins() -> void:
 		_menu_outer_margin.add_theme_constant_override("margin_bottom", bottom_pad)
 	if _upgrades_sheet_margin != null:
 		_upgrades_sheet_margin.add_theme_constant_override("margin_bottom", bottom_pad)
-	if _virtual_joystick != null and _hud_joystick_anchor != null:
+	if _virtual_joystick != null and _virtual_joystick.visible and _hud_joystick_anchor != null:
 		_virtual_joystick.set_home_anchor.call_deferred(_hud_joystick_anchor)
 
 
@@ -482,14 +529,13 @@ func _show_main_menu() -> void:
 	_run_session_id += 1
 	_death_sequence_running = false
 	_revive_active = false
-	if _virtual_joystick != null:
-		_virtual_joystick.reset_input()
+	_reset_ship_drag()
 	_wave_manager.reset()
 	_clear_world_entities()
 	GameManager.set_state(GameManager.GameState.MENU)
 
-	_core.scale = Vector2(1.28, 1.28)
-	_core.position = Vector2(0.0, 16.0)
+	_core.scale = Vector2(1.48, 1.48)
+	_core.position = Vector2(0.0, 32.0)
 
 	_hud_root.visible = false
 	if _supply_pod_overlay != null:
@@ -526,12 +572,10 @@ func _start_new_run(weekly_mode: bool = false) -> void:
 	_run_session_id += 1
 	_death_sequence_running = false
 	_revive_active = false
-	if _virtual_joystick != null:
-		_virtual_joystick.reset_input()
+	_reset_ship_drag()
 	_clear_world_entities()
 
 	_core.scale = Vector2.ONE
-	_core.position = Vector2.ZERO
 
 	_menu_root.visible = false
 	if _supply_pod_overlay != null:
@@ -598,16 +642,17 @@ func _on_core_passive_fx(world_pos: Vector2, color: Color, kind: String) -> void
 	if kind == "burn":
 		_effects.spawn_impact_sparks(world_pos, color, false)
 	elif kind == "heal":
-		_effects.spawn_shockwave(Vector2.ZERO, 48.0, 122.0, color, 0.45, 4.2, 0.08)
+		_effects.spawn_shockwave(_core.global_position, 44.0, 118.0, color, 0.45, 4.2, 0.08)
 
 
 func _on_aegis_shield_broken() -> void:
-	_effects.spawn_shockwave(Vector2.ZERO, 54.0, 265.0, COL_CYAN, 0.42, 10.0, 0.16)
-	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 26, 360.0, 1.15)
+	var ship_pos: Vector2 = _core.global_position
+	_effects.spawn_shockwave(ship_pos, 48.0, 240.0, COL_CYAN, 0.42, 10.0, 0.16)
+	_effects.spawn_explosion(ship_pos, COL_CYAN, 26, 360.0, 1.15)
 	if _text_container != null:
 		var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
 		_text_container.add_child(ft)
-		ft.call("setup", Localization.t("ft_aegis_block"), Vector2(0.0, -145.0), COL_CYAN, true)
+		ft.call("setup", Localization.t("ft_aegis_block"), ship_pos + Vector2(0.0, -90.0), COL_CYAN, true)
 
 
 func _on_drone_impact(world_pos: Vector2, color: Color, is_cryo: bool) -> void:
@@ -675,19 +720,20 @@ func _on_anomaly_started(anomaly_type: int, _duration: float) -> void:
 	GameManager.request_shake(10.0, 0.24)
 	_refresh_anomaly_hud_style(anomaly_type)
 
+	var ship_pos: Vector2 = _core.global_position
 	match anomaly_type:
 		GameManager.OrbitalAnomaly.METEOR_SHOWER:
 			_anomaly_tick_timer = 0.25
 			_show_wave_banner(Localization.t("anomaly_meteor_banner"), COL_CYAN)
-			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 480.0, COL_CYAN, 0.45, 7.0, 0.08)
+			_effects.spawn_shockwave(ship_pos, 40.0, 480.0, COL_CYAN, 0.45, 7.0, 0.08)
 		GameManager.OrbitalAnomaly.SOLAR_STORM:
 			_anomaly_tick_timer = 0.85
 			_show_wave_banner(Localization.t("anomaly_solar_banner"), Color("#FF8A1E"))
-			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 540.0, Color("#FF8A1E"), 0.48, 8.0, 0.12)
+			_effects.spawn_shockwave(ship_pos, 40.0, 540.0, Color("#FF8A1E"), 0.48, 8.0, 0.12)
 		GameManager.OrbitalAnomaly.EMP_FIELD:
 			_anomaly_tick_timer = 0.12
 			_show_wave_banner(Localization.t("anomaly_emp_banner"), Color("#7DF9FF"))
-			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 560.0, Color("#7DF9FF"), 0.50, 8.5, 0.12)
+			_effects.spawn_shockwave(ship_pos, 40.0, 560.0, Color("#7DF9FF"), 0.50, 8.5, 0.12)
 
 
 func _on_anomaly_updated(_anomaly_type: int, time_ratio: float) -> void:
@@ -818,8 +864,9 @@ func _on_meteor_destroyed(world_pos: Vector2, wave: int) -> void:
 
 
 func _on_core_frost_nova(radius: float, _slow_factor: float, _slow_duration: float, _damage: float) -> void:
-	_effects.spawn_shockwave(Vector2.ZERO, 48.0, radius, Color(0.45, 1.45, 1.7, 1.0), 0.55, 8.0, 0.14)
-	_effects.spawn_shockwave(Vector2.ZERO, 30.0, radius * 0.72, Color(0.95, 1.0, 1.0, 0.9), 0.42, 4.0)
+	var ship_pos: Vector2 = _core.global_position
+	_effects.spawn_shockwave(ship_pos, 42.0, radius, Color(0.45, 1.45, 1.7, 1.0), 0.55, 8.0, 0.14)
+	_effects.spawn_shockwave(ship_pos, 26.0, radius * 0.72, Color(0.95, 1.0, 1.0, 0.9), 0.42, 4.0)
 
 
 func _on_spawn_enemy_requested(enemy_type: Enemy.EnemyType, wave: int, spawn_pos: Vector2) -> void:
@@ -849,7 +896,7 @@ func _on_boss_minion_requested(spawn_pos: Vector2) -> void:
 	if GameManager.state != GameManager.GameState.PLAYING:
 		return
 	_wave_manager.register_extra_enemy()
-	var burst_dir: Vector2 = (spawn_pos - Vector2.ZERO).normalized().rotated(randf_range(-0.6, 0.6))
+	var burst_dir: Vector2 = Vector2(randf_range(-0.65, 0.65), 1.0).normalized()
 	_spawn_enemy_instance(Enemy.EnemyType.SWARM, GameManager.current_wave, spawn_pos, burst_dir * 180.0)
 	_effects.spawn_shockwave(spawn_pos, 6.0, 44.0, COL_MAGENTA, 0.25, 3.5)
 
@@ -912,17 +959,14 @@ func _on_enemy_died(enemy: Enemy) -> void:
 	var od_gain: float = 35.0 if enemy.is_boss() else (9.5 if enemy.enemy_type == Enemy.EnemyType.TANK else 4.8)
 	GameManager.add_overdrive_charge(od_gain)
 
-	# Spawn splitter children on death (defer Area2D creation to avoid modifying physics state while flushing queries)
+	# Spawn splitter children on death (burst sideways & downward in vertical shooter format)
 	if enemy.enemy_type == Enemy.EnemyType.SPLITTER:
-		var base_dir: Vector2 = pos.normalized()
-		if base_dir == Vector2.ZERO:
-			base_dir = Vector2.RIGHT
 		var split_session_id: int = _run_session_id
 		var split_wave: int = enemy.wave_level
 		for side: float in [-1.0, 1.0]:
 			_wave_manager.register_extra_enemy()
-			var split_dir: Vector2 = base_dir.rotated(side * 1.15)
-			_spawn_splitter_child_deferred.call_deferred(split_session_id, split_wave, pos + split_dir * 18.0, split_dir * 270.0)
+			var split_dir: Vector2 = Vector2(side * 0.92, 0.36).normalized()
+			_spawn_splitter_child_deferred.call_deferred(split_session_id, split_wave, pos + split_dir * 18.0, split_dir * 250.0)
 
 	# Drop glowing magnetic crystals
 	_spawn_crystals_for_enemy(enemy)
@@ -976,8 +1020,9 @@ func _on_wave_progress_changed(progress: float) -> void:
 func _on_wave_cleared(wave: int) -> void:
 	if _death_sequence_running or GameManager.current_hp <= 0.0:
 		return
-	_effects.spawn_shockwave(Vector2.ZERO, 50.0, 620.0, COL_CYAN, 0.65, 9.0, 0.08)
-	_effects.spawn_shockwave(Vector2.ZERO, 30.0, 440.0, COL_GOLD, 0.50, 5.0)
+	var ship_pos: Vector2 = _core.global_position
+	_effects.spawn_shockwave(ship_pos, 45.0, 620.0, COL_CYAN, 0.65, 9.0, 0.08)
+	_effects.spawn_shockwave(ship_pos, 26.0, 440.0, COL_GOLD, 0.50, 5.0)
 	_show_wave_banner(Localization.tf("banner_wave_cleared", [wave]), COL_GOLD)
 	if GameManager.is_boss_wave(wave):
 		_open_supply_pod(wave)
@@ -994,20 +1039,20 @@ func _on_supply_pod_boost_changed(active_2x_wave: bool) -> void:
 
 func _on_core_damaged_fx() -> void:
 	_danger_flash = 0.95
-	_effects.spawn_shockwave(Vector2.ZERO, 48.0, 175.0, COL_MAGENTA, 0.30, 7.0)
+	_effects.spawn_shockwave(_core.global_position, 40.0, 165.0, COL_MAGENTA, 0.30, 7.0)
 
 
 func _on_core_destroyed() -> void:
 	if _death_sequence_running:
 		return
 	_death_sequence_running = true
-	if _virtual_joystick != null:
-		_virtual_joystick.reset_input()
+	_reset_ship_drag()
+	var ship_pos: Vector2 = _core.global_position
 	var death_session_id: int = _run_session_id
 	AudioManager.play_explosion(true)
-	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 48, 480.0, 1.7)
-	_effects.spawn_explosion(Vector2.ZERO, COL_MAGENTA, 36, 400.0, 1.5)
-	_effects.spawn_shockwave(Vector2.ZERO, 30.0, 440.0, COL_MAGENTA, 0.55, 11.0, 0.18)
+	_effects.spawn_explosion(ship_pos, COL_CYAN, 48, 480.0, 1.7)
+	_effects.spawn_explosion(ship_pos, COL_MAGENTA, 36, 400.0, 1.5)
+	_effects.spawn_shockwave(ship_pos, 30.0, 440.0, COL_MAGENTA, 0.55, 11.0, 0.18)
 	GameManager.request_shake(30.0, 0.48)
 
 	var timer: SceneTreeTimer = get_tree().create_timer(0.55, true, false, true)
@@ -1023,19 +1068,21 @@ func _on_core_destroyed() -> void:
 
 
 func _on_revive_triggered() -> void:
-	# Blast all active enemies back with a glorious shockwave
+	var ship_pos: Vector2 = _core.global_position
+	# Blast all active enemies upward and away from the spacecraft
 	for node: Node in get_tree().get_nodes_in_group("enemies"):
 		if node is Enemy:
 			var enemy: Enemy = node as Enemy
-			var out_dir: Vector2 = enemy.global_position.normalized()
+			var out_dir: Vector2 = (enemy.global_position - ship_pos).normalized()
 			if out_dir == Vector2.ZERO:
 				out_dir = Vector2.UP
+			out_dir = (out_dir + Vector2.UP * 0.65).normalized()
 			enemy.apply_pushback(out_dir * 820.0)
 			enemy.apply_slow(0.45, 2.5)
 
-	_effects.spawn_shockwave(Vector2.ZERO, 45.0, 820.0, COL_CYAN, 0.65, 14.0, 0.20)
-	_effects.spawn_shockwave(Vector2.ZERO, 20.0, 560.0, COL_GOLD, 0.48, 8.0)
-	_effects.spawn_explosion(Vector2.ZERO, COL_CYAN, 38, 440.0, 1.45)
+	_effects.spawn_shockwave(ship_pos, 45.0, 820.0, COL_CYAN, 0.65, 14.0, 0.20)
+	_effects.spawn_shockwave(ship_pos, 20.0, 560.0, COL_GOLD, 0.48, 8.0)
+	_effects.spawn_explosion(ship_pos, COL_CYAN, 38, 440.0, 1.45)
 	_show_wave_banner(Localization.t("banner_core_revived"), COL_CYAN)
 
 
@@ -1133,7 +1180,7 @@ func _on_streak_changed(streak_count: int, multiplier: float, tiered_up: bool, w
 			var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
 			_hud_streak_ft = ft
 			_text_container.add_child(ft)
-			ft.call("setup", Localization.tf("hud_streak_up", [multiplier]), Vector2(0.0, -148.0), tier_col, true)
+			ft.call("setup", Localization.tf("hud_streak_up", [multiplier]), _core.global_position + Vector2(0.0, -96.0), tier_col, true)
 
 
 func _on_run_crystals_changed(new_amount: int) -> void:
@@ -1211,14 +1258,15 @@ func _on_ship_tier_changed(new_tier: int) -> void:
 		return
 	var skin: Dictionary = CoreSkinDatabase.get_skin(SaveManager.equipped_skin)
 	var accent: Color = skin["accent"] as Color
-	_effects.spawn_shockwave(Vector2.ZERO, 88.0, 260.0, accent, 0.44, 7.0, 0.10)
+	var ship_pos: Vector2 = _core.global_position
+	_effects.spawn_shockwave(ship_pos, 64.0, 240.0, accent, 0.44, 7.0, 0.10)
 	if _text_container != null:
 		if _ship_tier_ft != null and is_instance_valid(_ship_tier_ft):
 			_ship_tier_ft.queue_free()
 		var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
 		_ship_tier_ft = ft
 		_text_container.add_child(ft)
-		ft.call("setup", Localization.tf("ft_ship_tier", [new_tier]), Vector2(0.0, -172.0), accent, true)
+		ft.call("setup", Localization.tf("ft_ship_tier", [new_tier]), ship_pos + Vector2(0.0, -110.0), accent, true)
 
 
 func _refresh_missions_badge() -> void:
@@ -1532,8 +1580,8 @@ func _refresh_active_upgrades_strip() -> void:
 
 
 func _on_game_state_changed(new_state: GameManager.GameState) -> void:
-	if new_state != GameManager.GameState.PLAYING and _virtual_joystick != null:
-		_virtual_joystick.reset_input()
+	if new_state != GameManager.GameState.PLAYING:
+		_reset_ship_drag()
 	_refresh_overdrive_ui()
 
 
@@ -1545,8 +1593,9 @@ func _on_overdrive_changed(_charge_ratio: float, is_active: bool, time_ratio: fl
 
 
 func _on_overdrive_activated() -> void:
-	_effects.spawn_shockwave(Vector2.ZERO, 48.0, 620.0, COL_MAGENTA, 0.50, 12.0, 0.16)
-	_effects.spawn_shockwave(Vector2.ZERO, 24.0, 420.0, COL_GOLD, 0.38, 7.0)
+	var ship_pos: Vector2 = _core.global_position
+	_effects.spawn_shockwave(ship_pos, 42.0, 620.0, COL_MAGENTA, 0.50, 12.0, 0.16)
+	_effects.spawn_shockwave(ship_pos, 24.0, 420.0, COL_GOLD, 0.38, 7.0)
 	_show_wave_banner(Localization.t("banner_overdrive"), COL_MAGENTA)
 	_refresh_overdrive_ui()
 
@@ -1620,7 +1669,7 @@ func _on_starter_drop_pressed() -> void:
 		var card: Dictionary = GameManager.claim_starter_drop()
 		if not card.is_empty():
 			AudioManager.play_evolution()
-			_effects.spawn_shockwave(Vector2.ZERO, 48.0, 520.0, COL_GOLD, 0.50, 9.0, 0.12)
+			_effects.spawn_shockwave(_core.global_position, 42.0, 520.0, COL_GOLD, 0.50, 9.0, 0.12)
 			var card_title: String = UpgradeDatabase.get_upgrade_title(card)
 			_show_wave_banner(Localization.tf("starter_drop_banner", [card_title]), COL_GOLD)
 		_refresh_overdrive_ui()
@@ -1767,7 +1816,7 @@ func _claim_supply_pod_boost(boost_id: String, via_ad: bool) -> void:
 	if not GameManager.apply_supply_pod_boost(boost_id, via_ad):
 		return
 	var fx_col: Color = COL_CYAN if boost_id == "shield_charge" else (UIStyle.COL_EMERALD if boost_id == "full_repair" else COL_GOLD)
-	_effects.spawn_shockwave(Vector2.ZERO, 44.0, 480.0, fx_col, 0.45, 8.0, 0.12)
+	_effects.spawn_shockwave(_core.global_position, 40.0, 480.0, fx_col, 0.45, 8.0, 0.12)
 	_close_supply_pod_to_upgrades()
 
 
@@ -1926,8 +1975,9 @@ func _select_upgrade(upgrade_id: String) -> void:
 	GameManager.set_state(GameManager.GameState.PLAYING)
 	_wave_manager.start_wave(GameManager.current_wave)
 	if is_evo:
-		_effects.spawn_shockwave(Vector2.ZERO, 40.0, 720.0, COL_MAGENTA, 0.60, 12.0, 0.14)
-		_effects.spawn_shockwave(Vector2.ZERO, 20.0, 520.0, COL_CYAN, 0.48, 8.0)
+		var ship_pos: Vector2 = _core.global_position
+		_effects.spawn_shockwave(ship_pos, 40.0, 720.0, COL_MAGENTA, 0.60, 12.0, 0.14)
+		_effects.spawn_shockwave(ship_pos, 20.0, 520.0, COL_CYAN, 0.48, 8.0)
 		_show_wave_banner(Localization.t("banner_evolution"), COL_GOLD)
 	elif not GameManager.is_boss_wave(GameManager.current_wave):
 		_show_wave_banner(Localization.tf("hud_wave_fmt", [GameManager.current_wave]), COL_CYAN)
@@ -2509,8 +2559,9 @@ func _build_hud() -> void:
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui_layer.add_child(_hud_root)
 
-	# Full-screen orbital virtual analog joystick layer (renders beneath HUD buttons)
+	# Virtual joystick hidden in free-movement vertical shooter mode (direct full-screen drag controls ship)
 	_virtual_joystick = OrbitJoystick.new()
+	_virtual_joystick.visible = false
 	_virtual_joystick.aim_direction_changed.connect(_on_joystick_aim_direction)
 	_hud_root.add_child(_virtual_joystick)
 
@@ -2838,12 +2889,12 @@ func _build_hud() -> void:
 	_overdrive_active_bar = od_bar
 	od_v.add_child(_overdrive_active_bar)
 
-	# Dedicated fixed-height resting home dock for the Analog Joystick (never shifts vertically!)
+	# Minimal spacer above HP bar (open lower playfield for free spacecraft movement!)
 	_hud_joystick_anchor = Control.new()
-	_hud_joystick_anchor.custom_minimum_size = Vector2(0.0, 240.0)
+	_hud_joystick_anchor.custom_minimum_size = Vector2(0.0, 0.0)
+	_hud_joystick_anchor.visible = false
 	_hud_joystick_anchor.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bottom_v.add_child(_hud_joystick_anchor)
-	_virtual_joystick.set_home_anchor.call_deferred(_hud_joystick_anchor)
 
 	# Core HP Bar Module (Pixel Frame + Pixel Bar + Delayed Damage Trail)
 	_hud_hp_panel = UIStyle.GlassPanel.new()
