@@ -81,6 +81,8 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 			_max_distance = 1350.0
 			_knockback_mult = 1.35
 
+	_speed *= GameManager.get_anomaly_projectile_speed_mult()
+
 	if is_prismatic:
 		_color = Color(1.55, 0.55, 1.55, 1.0) if not is_crit else Color(1.75, 1.38, 0.45, 1.0)
 	else:
@@ -106,7 +108,7 @@ func _physics_process(delta: float) -> void:
 		CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
 			_glaive_spin += 20.0 * delta * _glaive_curve_sign
 			if not _glaive_returning:
-				var out_t: float = clampf(_lifetime / _glaive_outbound_time, 0.0, 1.0)
+				var out_t: float = clampf(_lifetime / maxf(_glaive_outbound_time, 0.05), 0.0, 1.0)
 				var cur_spd: float = lerpf(960.0, 180.0, out_t)
 				var lateral: Vector2 = Vector2(-_direction.y, _direction.x) * _glaive_curve_sign
 				global_position += (_direction * cur_spd + lateral * (120.0 * sin(out_t * PI))) * delta
@@ -171,6 +173,25 @@ func _on_area_entered(area: Area2D) -> void:
 		_handle_post_hit()
 		return
 
+	if area is CrystalMeteor:
+		var meteor: CrystalMeteor = area as CrystalMeteor
+		if not meteor.is_alive():
+			return
+		var meteor_id: int = meteor.get_instance_id()
+		if _hit_target_ids.has(meteor_id):
+			return
+		_hit_target_ids.append(meteor_id)
+		meteor.take_damage(damage, is_crit)
+		if weapon_style == CoreSkinDatabase.WeaponStyle.BIO_MORTAR:
+			_trigger_mortar_splash(meteor_id)
+		impact_fx_requested.emit(global_position, Color(0.25, 1.52, 1.75, 1.0), is_crit)
+		if is_crit:
+			AudioManager.play_crit()
+		else:
+			AudioManager.play_hit()
+		_handle_post_hit()
+		return
+
 	if not (area is Enemy):
 		return
 
@@ -211,12 +232,38 @@ func _trigger_mortar_splash(direct_target_id: int) -> void:
 			if push_dir == Vector2.ZERO:
 				push_dir = _direction
 			other.take_damage(splash_dmg, push_dir, false, 0.9)
+	for m_node: Node in get_tree().get_nodes_in_group("meteors"):
+		if not (m_node is CrystalMeteor):
+			continue
+		var meteor: CrystalMeteor = m_node as CrystalMeteor
+		if not meteor.is_alive() or meteor.get_instance_id() == direct_target_id:
+			continue
+		if global_position.distance_squared_to(meteor.global_position) <= splash_r_sq:
+			meteor.take_damage(splash_dmg, false)
 	splash_explosion_requested.emit(global_position, MORTAR_SPLASH_RADIUS, _color)
 	AudioManager.play_sfx("explosion", -9.5, 1.15, 1.35, 65)
 
 
 func _handle_post_hit() -> void:
 	if weapon_style == CoreSkinDatabase.WeaponStyle.VOID_GLAIVE:
+		# Redirect toward a nearby enemy when Ricochet / Storm Chain is active on outbound throw
+		if ricochet_left > 0 and not _glaive_returning:
+			var next_glaive_target: Enemy = _find_ricochet_target()
+			if next_glaive_target != null:
+				ricochet_left -= 1
+				_direction = (next_glaive_target.global_position - global_position).normalized()
+				rotation = _direction.angle()
+				_glaive_outbound_time = minf(_max_lifetime - 0.55, maxf(_glaive_outbound_time, _lifetime + 0.34))
+				if GameManager.has_storm_chain:
+					if not is_crit:
+						is_crit = true
+						damage *= GameManager.crit_multiplier
+					else:
+						damage *= 1.20
+					_color = Color(1.85, 1.45, 0.45, 1.0)
+				ricochet_fx_requested.emit(global_position, _color)
+				AudioManager.play_sfx("ui_click", -8.0, 1.25, 1.45, 35)
+				return
 		# Glaive naturally slices through enemies on outbound & return sweeps!
 		if pierce_left > 0:
 			pierce_left -= 1
@@ -321,6 +368,8 @@ func _draw_solar_pellet() -> void:
 			var p2: Vector2 = to_local(_trail[i + 1])
 			var t: float = (1.0 - float(i) / float(_trail.size())) * fade
 			draw_line(p1, p2, Color(_color.r, _color.g * 0.75, _color.b * 0.5, t * 0.62), r * 1.35 * t, true)
+			if _mastered_trail:
+				draw_line(p1, p2, Color(1.78, 1.48, 0.56, t * 0.54), r * 0.62 * t, true)
 
 	# Fiery teardrop shotgun plasma shard
 	draw_circle(Vector2.ZERO, r * 1.85, Color(_color.r, _color.g * 0.65, _color.b * 0.3, 0.28 * fade))
@@ -344,6 +393,8 @@ func _draw_void_glaive() -> void:
 			var p2: Vector2 = to_local(_trail[i + 1])
 			var t: float = 1.0 - (float(i) / float(_trail.size()))
 			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.48), r * 0.95 * t, true)
+			if _mastered_trail:
+				draw_line(p1, p2, Color(1.74, 1.44, 0.54, t * 0.48), r * 0.42 * t, true)
 
 	# Outer spinning crescent energy halo
 	draw_circle(Vector2.ZERO, r * 1.38, Color(_color.r, _color.g, _color.b, 0.22))
@@ -375,6 +426,8 @@ func _draw_bio_mortar() -> void:
 			var p2: Vector2 = to_local(_trail[i + 1])
 			var t: float = 1.0 - (float(i) / float(_trail.size()))
 			draw_line(p1, p2, Color(_color.r, _color.g, _color.b, t * 0.55), r * 1.25 * t, true)
+			if _mastered_trail:
+				draw_line(p1, p2, Color(1.74, 1.45, 0.54, t * 0.52), r * 0.56 * t, true)
 
 	# Pulsing emerald bio-plasma sphere
 	draw_circle(Vector2.ZERO, r * 1.75, Color(_color.r, _color.g, _color.b, 0.24))

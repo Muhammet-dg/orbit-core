@@ -5,6 +5,7 @@ const PROJECTILE_SCENE: PackedScene = preload("res://scenes/Projectile.tscn")
 const CRYSTAL_SCENE: PackedScene = preload("res://scenes/Crystal.tscn")
 const FLOATING_TEXT_SCENE: PackedScene = preload("res://scenes/FloatingText.tscn")
 const SUPPLY_COMET_SCENE: PackedScene = preload("res://scenes/SupplyComet.tscn")
+const CRYSTAL_METEOR_SCENE: PackedScene = preload("res://scenes/CrystalMeteor.tscn")
 
 const COL_BG_DARK: Color = Color("#020308")
 const COL_PANEL: Color = Color(0.055, 0.075, 0.15, 0.94)
@@ -31,6 +32,7 @@ void fragment() {
 }
 """
 
+@onready var _world: Node2D = $World
 @onready var _camera: Camera2D = $World/Camera2D
 @onready var _core: Core = $World/Core
 @onready var _effects: EffectsManager = $World/EffectsManager
@@ -107,6 +109,12 @@ var _hud_boss_title_label: Label
 var _hud_boss_bar: ProgressBar
 var _hud_weekly_badge: PanelContainer
 var _hud_weekly_label: Label
+var _hud_anomaly_box: UIStyle.GlassPanel
+var _hud_anomaly_label: Label
+var _hud_anomaly_bar: UIStyle.NeonBar
+var _anomaly_layer: OrbitalAnomalyLayer
+var _anomaly_tick_timer: float = 0.0
+var _anomaly_meteor_index: int = 0
 var _hud_upgrades_bar: HFlowContainer
 var _starter_drop_btn: UIStyle.GlowButton
 var _overdrive_btn: Button
@@ -192,6 +200,8 @@ var _hud_crystal_tween: Tween
 var _hud_hp_icon: TextureRect
 var _hud_hp_panel: UIStyle.GlassPanel
 var _hud_hp_panel_key: String = ""
+var _hud_streak_style_key: String = ""
+var _overlay_tweens: Dictionary = {}
 var _wave_banner_box: PanelContainer
 var _wave_banner_top_rule: UIStyle.AccentDivider
 var _wave_banner_bot_rule: UIStyle.AccentDivider
@@ -204,6 +214,9 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	_effects.camera = _camera
 
+	_anomaly_layer = OrbitalAnomalyLayer.new()
+	_world.add_child(_anomaly_layer)
+
 	_connect_signals()
 	_build_ui()
 	_apply_localization()
@@ -215,6 +228,14 @@ func _ready() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_back_navigation()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if not is_node_ready():
+			return
+		if _virtual_joystick != null:
+			_virtual_joystick.reset_input()
+		SaveManager.save_data()
+		if GameManager.state == GameManager.GameState.PLAYING and not _death_sequence_running and not AdManager.is_ad_showing():
+			_open_pause_menu()
 
 
 func _connect_signals() -> void:
@@ -227,6 +248,7 @@ func _connect_signals() -> void:
 	_wave_manager.spawn_enemy_requested.connect(_on_spawn_enemy_requested)
 	_wave_manager.boss_warning_started.connect(_on_boss_warning_started)
 	_wave_manager.supply_comet_requested.connect(_on_supply_comet_requested)
+	_wave_manager.orbital_anomaly_requested.connect(_on_orbital_anomaly_requested)
 	_wave_manager.wave_progress_changed.connect(_on_wave_progress_changed)
 	_wave_manager.wave_cleared.connect(_on_wave_cleared)
 
@@ -245,6 +267,9 @@ func _connect_signals() -> void:
 	GameManager.streak_changed.connect(_on_streak_changed)
 	GameManager.ship_tier_changed.connect(_on_ship_tier_changed)
 	GameManager.aegis_shield_broken.connect(_on_aegis_shield_broken)
+	GameManager.anomaly_started.connect(_on_anomaly_started)
+	GameManager.anomaly_updated.connect(_on_anomaly_updated)
+	GameManager.anomaly_ended.connect(_on_anomaly_ended)
 
 	SaveManager.crystals_changed.connect(_on_saved_crystals_changed)
 	SaveManager.meta_upgraded.connect(_on_meta_upgraded)
@@ -270,6 +295,9 @@ func _process(delta: float) -> void:
 		var show_sd: bool = GameManager.can_use_starter_drop()
 		if _starter_drop_btn.visible != show_sd:
 			_starter_drop_btn.visible = show_sd
+
+	if GameManager.state == GameManager.GameState.PLAYING and not _death_sequence_running and not get_tree().paused and GameManager.active_anomaly != GameManager.OrbitalAnomaly.NONE:
+		_update_active_anomaly_effects(delta)
 
 	# Revive 5-second countdown (paused cleanly while Mock Ad is showing)
 	if _revive_active and GameManager.state == GameManager.GameState.REVIVE_PROMPT and not AdManager.is_ad_showing():
@@ -342,6 +370,12 @@ func _clear_world_entities() -> void:
 		for child: Node in container.get_children():
 			child.queue_free()
 	_effects.reset_effects()
+	GameManager.clear_anomaly()
+	if _anomaly_layer != null:
+		_anomaly_layer.reset_visuals()
+	if _hud_anomaly_box != null:
+		_hud_anomaly_box.visible = false
+	_anomaly_tick_timer = 0.0
 	_boss_active = false
 	AudioManager.set_boss_pulse_active(false)
 	_hud_boss_box.visible = false
@@ -594,6 +628,161 @@ func _on_comet_destroyed(world_pos: Vector2, wave: int) -> void:
 		var crystal: Crystal = CRYSTAL_SCENE.instantiate() as Crystal
 		_crystal_container.add_child(crystal)
 		crystal.setup(world_pos, crystal_val, true)
+		crystal.collected.connect(_on_crystal_collected)
+
+
+func _on_orbital_anomaly_requested(anomaly_type: int, _wave: int) -> void:
+	if GameManager.state != GameManager.GameState.PLAYING or GameManager.current_hp <= 0.0 or _death_sequence_running:
+		return
+	var duration: float = 9.2 if anomaly_type == GameManager.OrbitalAnomaly.METEOR_SHOWER else 8.8
+	GameManager.start_anomaly(anomaly_type, duration)
+
+
+func _on_anomaly_started(anomaly_type: int, _duration: float) -> void:
+	_anomaly_meteor_index = 0
+	AudioManager.play_anomaly_start()
+	GameManager.request_shake(10.0, 0.24)
+	_refresh_anomaly_hud_style(anomaly_type)
+
+	match anomaly_type:
+		GameManager.OrbitalAnomaly.METEOR_SHOWER:
+			_anomaly_tick_timer = 0.25
+			_show_wave_banner(Localization.t("anomaly_meteor_banner"), COL_CYAN)
+			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 480.0, COL_CYAN, 0.45, 7.0, 0.08)
+		GameManager.OrbitalAnomaly.SOLAR_STORM:
+			_anomaly_tick_timer = 0.85
+			_show_wave_banner(Localization.t("anomaly_solar_banner"), Color("#FF8A1E"))
+			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 540.0, Color("#FF8A1E"), 0.48, 8.0, 0.12)
+		GameManager.OrbitalAnomaly.EMP_FIELD:
+			_anomaly_tick_timer = 0.12
+			_show_wave_banner(Localization.t("anomaly_emp_banner"), Color("#7DF9FF"))
+			_effects.spawn_shockwave(Vector2.ZERO, 40.0, 560.0, Color("#7DF9FF"), 0.50, 8.5, 0.12)
+
+
+func _on_anomaly_updated(_anomaly_type: int, time_ratio: float) -> void:
+	if _hud_anomaly_bar != null:
+		_hud_anomaly_bar.value = clampf(time_ratio * 100.0, 0.0, 100.0)
+
+
+func _on_anomaly_ended(_anomaly_type: int) -> void:
+	if _hud_anomaly_box != null:
+		_hud_anomaly_box.visible = false
+	_anomaly_tick_timer = 0.0
+
+
+func _refresh_anomaly_hud_style(anomaly_type: int) -> void:
+	if _hud_anomaly_box == null or _hud_anomaly_label == null or _hud_anomaly_bar == null:
+		return
+	if anomaly_type == GameManager.OrbitalAnomaly.NONE:
+		_hud_anomaly_box.visible = false
+		return
+
+	_hud_anomaly_box.visible = true
+	match anomaly_type:
+		GameManager.OrbitalAnomaly.METEOR_SHOWER:
+			_hud_anomaly_box.configure_pixel("panel_topbar", 22, 10, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.28), 14)
+			_hud_anomaly_label.text = Localization.t("anomaly_meteor_hud")
+			UIStyle.apply_display_font(_hud_anomaly_label, 18, COL_CYAN.lightened(0.12), false)
+			_hud_anomaly_bar.setup_bar(Color("#00A8E8"), COL_CYAN, 14.0, false, false, "bar_fill_cyan")
+		GameManager.OrbitalAnomaly.SOLAR_STORM:
+			var solar_col: Color = Color("#FF8A1E")
+			_hud_anomaly_box.configure_pixel("panel_topbar_gold", 22, 10, Color(solar_col.r, solar_col.g, solar_col.b, 0.30), 14)
+			_hud_anomaly_label.text = Localization.t("anomaly_solar_hud")
+			UIStyle.apply_display_font(_hud_anomaly_label, 18, COL_GOLD, false)
+			_hud_anomaly_bar.setup_bar(solar_col, COL_GOLD, 14.0, false, false, "bar_fill_gold")
+		GameManager.OrbitalAnomaly.EMP_FIELD:
+			var emp_col: Color = Color("#7DF9FF")
+			_hud_anomaly_box.configure_pixel("panel_topbar", 22, 10, Color(emp_col.r, emp_col.g, emp_col.b, 0.30), 14)
+			_hud_anomaly_label.text = Localization.t("anomaly_emp_hud")
+			UIStyle.apply_display_font(_hud_anomaly_label, 18, emp_col, false)
+			_hud_anomaly_bar.setup_bar(COL_CYAN, emp_col, 14.0, false, false, "bar_fill_cyan")
+	_hud_anomaly_bar.value = clampf((GameManager.anomaly_time_left / maxf(GameManager.anomaly_duration, 0.1)) * 100.0, 0.0, 100.0)
+	_hud_anomaly_bar.snap_trail_to_value()
+
+
+func _update_active_anomaly_effects(delta: float) -> void:
+	_anomaly_tick_timer -= delta
+	if _anomaly_tick_timer > 0.0:
+		return
+
+	match GameManager.active_anomaly:
+		GameManager.OrbitalAnomaly.METEOR_SHOWER:
+			_anomaly_tick_timer = 1.65
+			_spawn_crystal_meteor(GameManager.current_wave)
+		GameManager.OrbitalAnomaly.EMP_FIELD:
+			_anomaly_tick_timer = 0.72
+			var emp_dmg: float = GameManager.get_damage() * 0.24
+			var zap_positions: Array[Vector2] = []
+			for node: Node in get_tree().get_nodes_in_group("enemies"):
+				if not (node is Enemy):
+					continue
+				var enemy: Enemy = node as Enemy
+				if not enemy.is_alive():
+					continue
+				enemy.apply_slow(0.62, 0.95)
+				zap_positions.append(enemy.global_position)
+				var push_dir: Vector2 = enemy.global_position.normalized()
+				if push_dir == Vector2.ZERO:
+					push_dir = Vector2.UP
+				enemy.take_damage(emp_dmg, push_dir, false, 0.15)
+			if _anomaly_layer != null:
+				_anomaly_layer.trigger_emp_pulse(zap_positions)
+			if not zap_positions.is_empty():
+				AudioManager.play_sfx("beam_tick", -14.0, 1.35, 1.55, 180)
+		GameManager.OrbitalAnomaly.SOLAR_STORM:
+			_anomaly_tick_timer = 1.15
+			var singe_dmg: float = GameManager.get_damage() * 0.18
+			var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
+			var hit_cap: int = 0
+			for node: Node in enemies:
+				if hit_cap >= 3:
+					break
+				if not (node is Enemy):
+					continue
+				var enemy: Enemy = node as Enemy
+				if not enemy.is_alive():
+					continue
+				var push_dir: Vector2 = enemy.global_position.normalized()
+				if push_dir == Vector2.ZERO:
+					push_dir = Vector2.UP
+				enemy.take_damage(singe_dmg, push_dir, false, 0.20)
+				_effects.spawn_impact_sparks(enemy.global_position, Color("#FF8A1E"), false)
+				hit_cap += 1
+
+
+func _spawn_crystal_meteor(wave: int) -> void:
+	var meteor: CrystalMeteor = CRYSTAL_METEOR_SCENE.instantiate() as CrystalMeteor
+	_enemy_container.add_child(meteor)
+	_anomaly_meteor_index += 1
+	meteor.setup(wave, get_viewport().get_visible_rect().size, _anomaly_meteor_index)
+	meteor.damaged.connect(_on_meteor_damaged)
+	meteor.destroyed.connect(_on_meteor_destroyed)
+
+
+func _on_meteor_damaged(amount: float, is_crit: bool, hit_pos: Vector2) -> void:
+	var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+	_text_container.add_child(ft)
+	var dmg_int: int = maxi(1, int(round(amount)))
+	var label_str: String = "%d!" % dmg_int if is_crit else "%d" % dmg_int
+	ft.call("setup", label_str, hit_pos, COL_CYAN, is_crit)
+
+
+func _on_meteor_destroyed(world_pos: Vector2, wave: int) -> void:
+	GameManager.add_overdrive_charge(8.5)
+	AudioManager.play_explosion(false)
+	_effects.spawn_explosion(world_pos, COL_CYAN, 26, 360.0, 1.25)
+	_effects.spawn_shockwave(world_pos, 12.0, 175.0, COL_GOLD, 0.36, 6.5, 0.10)
+	GameManager.request_shake(8.5, 0.16)
+
+	var ft: Node2D = FLOATING_TEXT_SCENE.instantiate() as Node2D
+	_text_container.add_child(ft)
+	ft.call("setup", Localization.t("ft_meteor_shatter"), world_pos + Vector2(0.0, -20.0), COL_CYAN, true)
+
+	var crystal_val: int = maxi(1, int(wave / 3))
+	for i: int in range(3):
+		var crystal: Crystal = CRYSTAL_SCENE.instantiate() as Crystal
+		_crystal_container.add_child(crystal)
+		crystal.setup(world_pos, crystal_val, i == 0)
 		crystal.collected.connect(_on_crystal_collected)
 
 
@@ -851,7 +1040,9 @@ func _on_streak_changed(streak_count: int, multiplier: float, tiered_up: bool, w
 		if was_reset and _hud_streak_badge.visible:
 			_hud_streak_label.text = Localization.t("hud_streak_lost")
 			_hud_streak_label.add_theme_color_override("font_color", COL_MAGENTA.lightened(0.22))
-			_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.14, 0.03, 0.08, 0.94), COL_MAGENTA, 2, 6, 14, 3, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.45), 10))
+			if _hud_streak_style_key != "lost":
+				_hud_streak_style_key = "lost"
+				_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.14, 0.03, 0.08, 0.94), COL_MAGENTA, 2, 6, 14, 3, Color(COL_MAGENTA.r, COL_MAGENTA.g, COL_MAGENTA.b, 0.45), 10))
 			_hud_streak_badge.modulate.a = 1.0
 			_hud_streak_tween = create_tween()
 			_hud_streak_tween.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
@@ -866,14 +1057,19 @@ func _on_streak_changed(streak_count: int, multiplier: float, tiered_up: bool, w
 		return
 
 	var tier_col: Color = COL_CYAN
+	var tier_key: String = "t1"
 	if multiplier >= 3.0:
 		tier_col = Color("#FF5CA8")
+		tier_key = "t3"
 	elif multiplier >= 2.0:
 		tier_col = COL_GOLD
+		tier_key = "t2"
 
 	_hud_streak_badge.visible = true
 	_hud_streak_badge.modulate.a = 1.0
-	_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.03, 0.05, 0.13, 0.94), tier_col, 2, 6, 14, 3, Color(tier_col.r, tier_col.g, tier_col.b, 0.48), 10))
+	if _hud_streak_style_key != tier_key:
+		_hud_streak_style_key = tier_key
+		_hud_streak_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.03, 0.05, 0.13, 0.94), tier_col, 2, 6, 14, 3, Color(tier_col.r, tier_col.g, tier_col.b, 0.48), 10))
 	_hud_streak_label.text = "x%.1f  •  %d" % [multiplier, streak_count]
 	_hud_streak_label.add_theme_color_override("font_color", tier_col)
 
@@ -945,6 +1141,7 @@ func _on_mastery_updated(_skin_id: String) -> void:
 
 func _on_weekly_updated() -> void:
 	_refresh_missions_badge()
+	_refresh_run_restart_buttons()
 	if _missions_overlay != null and _missions_overlay.visible:
 		_rebuild_missions_content()
 
@@ -1169,6 +1366,9 @@ func _apply_localization() -> void:
 	_refresh_menu_theme()
 	_refresh_missions_badge()
 	_refresh_overdrive_ui()
+	_refresh_run_restart_buttons()
+	if _hud_anomaly_box != null and _hud_anomaly_box.visible:
+		_refresh_anomaly_hud_style(GameManager.active_anomaly)
 	if _missions_overlay != null and _missions_overlay.visible:
 		_rebuild_missions_content()
 	if _skins_overlay != null and _skins_overlay.visible:
@@ -1382,10 +1582,10 @@ func _populate_upgrade_cards(exclude_ids: Array[String]) -> void:
 		var card: Control = _create_upgrade_card_widget(data)
 		_upgrade_cards_box.add_child(card)
 
-		# Smooth staggered entrance from bottom
+		# Smooth staggered entrance from bottom (bound to card lifetime for safe rerolls)
 		card.modulate.a = 0.0
 		card.scale = Vector2(0.88, 0.88)
-		var tw: Tween = create_tween()
+		var tw: Tween = card.create_tween()
 		tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 		tw.tween_interval(float(idx) * 0.085)
 		tw.set_parallel(true)
@@ -1543,6 +1743,7 @@ func _open_pause_menu() -> void:
 	AudioManager.play_ui_click()
 	GameManager.set_state(GameManager.GameState.PAUSED)
 	_refresh_settings_ui()
+	_refresh_run_restart_buttons()
 	_show_overlay(_pause_overlay)
 
 
@@ -1595,8 +1796,58 @@ func _open_game_over() -> void:
 		_go_cache_btn.text = Localization.tf("go_cache_free", [cache_val]) if SaveManager.ads_removed else Localization.t("go_cache_ad")
 
 	_refresh_game_over_double_button()
+	_refresh_run_restart_buttons()
 
 	_show_overlay(_gameover_overlay)
+
+
+func _refresh_run_restart_buttons() -> void:
+	if GameManager.is_weekly_run:
+		SaveManager.ensure_weekly_challenge_current()
+		var attempts: int = SaveManager.weekly_attempts_left
+		var max_attempts: int = WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS
+		if attempts > 0:
+			if _pause_restart_btn != null:
+				_pause_restart_btn.text = "%s (%d/%d)" % [Localization.t("pause_restart"), attempts, max_attempts]
+			if _go_play_again_btn != null:
+				_go_play_again_btn.text = "%s (%d/%d)" % [Localization.t("go_play_again"), attempts, max_attempts]
+		else:
+			var retry_txt: String = Localization.t("weekly_retry_free") if SaveManager.ads_removed else Localization.t("weekly_retry_ad")
+			if _pause_restart_btn != null:
+				_pause_restart_btn.text = retry_txt
+			if _go_play_again_btn != null:
+				_go_play_again_btn.text = retry_txt
+	else:
+		if _pause_restart_btn != null:
+			_pause_restart_btn.text = Localization.t("pause_restart")
+		if _go_play_again_btn != null:
+			_go_play_again_btn.text = Localization.t("go_play_again")
+
+
+func _on_restart_or_replay_pressed(from_game_over: bool) -> void:
+	if not GameManager.is_weekly_run:
+		if from_game_over:
+			_run_post_game_transition(_start_new_run)
+		else:
+			_start_new_run(false)
+		return
+
+	SaveManager.ensure_weekly_challenge_current()
+	if SaveManager.weekly_attempts_left > 0:
+		var launch_weekly: Callable = func() -> void:
+			if SaveManager.consume_weekly_attempt():
+				_start_new_run(true)
+		if from_game_over:
+			_run_post_game_transition(launch_weekly)
+		else:
+			launch_weekly.call()
+	else:
+		AudioManager.play_ui_click()
+		AdManager.show_rewarded("weekly_attempt", func() -> void:
+			SaveManager.grant_extra_weekly_attempt()
+			if SaveManager.consume_weekly_attempt():
+				_start_new_run(true)
+		)
 
 
 func _refresh_game_over_double_button() -> void:
@@ -1735,8 +1986,10 @@ func _show_wave_banner(text: String, color: Color) -> void:
 	if _wave_banner_tween != null and _wave_banner_tween.is_valid():
 		_wave_banner_tween.kill()
 
+	var char_len: int = text.length()
+	var font_sz: int = 50 if char_len <= 18 else (38 if char_len <= 28 else 30)
 	_wave_banner.text = text
-	_wave_banner.add_theme_color_override("font_color", color.lightened(0.18))
+	UIStyle.apply_display_font(_wave_banner, font_sz, color.lightened(0.18), true)
 	_wave_banner.add_theme_color_override("font_shadow_color", Color(color.r, color.g, color.b, 0.45))
 	_wave_banner.visible = true
 
@@ -1747,13 +2000,17 @@ func _show_wave_banner(text: String, color: Color) -> void:
 
 	var anim_node: Control = _wave_banner_box if _wave_banner_box != null else _wave_banner
 	if _wave_banner_box != null:
+		var vis_w: float = get_viewport().get_visible_rect().size.x
+		var max_w: float = maxf(540.0, vis_w - 72.0)
+		var desired_w: float = clampf(float(char_len) * float(font_sz) * 0.68 + 120.0, 560.0, max_w)
+		_wave_banner_box.custom_minimum_size = Vector2(desired_w, 0.0)
 		var wb_key: String = "panel_topbar"
 		if color.r > 0.85 and color.g > 0.65:
 			wb_key = "panel_topbar_gold"
 		elif color.r > 0.85 and color.g < 0.45:
 			wb_key = "panel_topbar_pink"
 		_wave_banner_box.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		_wave_banner_box.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(wb_key, 40, 14, Color(1.0, 1.0, 1.0, 0.92)))
+		_wave_banner_box.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox(wb_key, 36, 14, Color(1.0, 1.0, 1.0, 0.92)))
 
 	anim_node.visible = true
 	anim_node.modulate.a = 0.0
@@ -1806,12 +2063,31 @@ func _show_boss_warning(wave: int) -> void:
 	_boss_banner_tween.tween_callback(func() -> void: _boss_banner.visible = false)
 
 
+func _kill_overlay_tweens(overlay: Control) -> void:
+	if overlay == null:
+		return
+	var oid: int = overlay.get_instance_id()
+	if not _overlay_tweens.has(oid):
+		return
+	var list: Array = _overlay_tweens[oid] as Array
+	for item: Variant in list:
+		if item is Tween:
+			var tw: Tween = item as Tween
+			if tw.is_valid():
+				tw.kill()
+	_overlay_tweens.erase(oid)
+
+
 func _show_overlay(overlay: Control) -> void:
+	_kill_overlay_tweens(overlay)
+	var active_tweens: Array[Tween] = []
+
 	overlay.visible = true
 	overlay.modulate.a = 0.0
 	var tw: Tween = create_tween()
 	tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
 	tw.tween_property(overlay, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	active_tweens.append(tw)
 
 	var content: Control = overlay.get_node_or_null("Center/Content") as Control
 	if content == null:
@@ -1826,9 +2102,13 @@ func _show_overlay(overlay: Control) -> void:
 		pop.set_parallel(true)
 		pop.tween_property(content, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		pop.tween_property(content, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		active_tweens.append(pop)
+
+	_overlay_tweens[overlay.get_instance_id()] = active_tweens
 
 
 func _hide_overlay(overlay: Control) -> void:
+	_kill_overlay_tweens(overlay)
 	if overlay == _upgrades_sheet_overlay:
 		if _upgrades_sheet_fade_tween != null and _upgrades_sheet_fade_tween.is_valid():
 			_upgrades_sheet_fade_tween.kill()
@@ -1837,6 +2117,13 @@ func _hide_overlay(overlay: Control) -> void:
 		if _upgrades_sheet_panel != null:
 			_upgrades_sheet_panel.position.y = 0.0
 			_upgrades_sheet_panel.modulate.a = 1.0
+	overlay.modulate.a = 1.0
+	var content: Control = overlay.get_node_or_null("Center/Content") as Control
+	if content == null:
+		content = overlay.get_node_or_null("Scroll/Center/Content") as Control
+	if content != null:
+		content.scale = Vector2.ONE
+		content.modulate.a = 1.0
 	overlay.visible = false
 
 
@@ -2115,6 +2402,43 @@ func _build_hud() -> void:
 	UIStyle.apply_label_font(_hud_weekly_label, 17, COL_GOLD, true)
 	_hud_weekly_badge.add_child(_hud_weekly_label)
 
+	# Orbital Anomaly Active Indicator (hidden until Wave 4+ anomaly triggers)
+	var anom_center: CenterContainer = CenterContainer.new()
+	anom_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_stack.add_child(anom_center)
+
+	var anom_box: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	anom_box.visible = false
+	anom_box.custom_minimum_size = Vector2(640.0, 0.0)
+	anom_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anom_box.configure_pixel("panel_topbar", 22, 10, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.28), 14)
+	_hud_anomaly_box = anom_box
+	anom_center.add_child(_hud_anomaly_box)
+
+	var anom_v: VBoxContainer = VBoxContainer.new()
+	anom_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anom_v.add_theme_constant_override("separation", 6)
+	_hud_anomaly_box.add_child(anom_v)
+
+	var anom_hdr: HBoxContainer = HBoxContainer.new()
+	anom_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+	anom_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	anom_hdr.add_theme_constant_override("separation", 8)
+	anom_v.add_child(anom_hdr)
+
+	anom_hdr.add_child(UIIcons.make_icon_rect("bolt", 22, COL_GOLD))
+
+	_hud_anomaly_label = Label.new()
+	_hud_anomaly_label.text = ""
+	_hud_anomaly_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(_hud_anomaly_label, 18, COL_CYAN, false)
+	anom_hdr.add_child(_hud_anomaly_label)
+
+	_hud_anomaly_bar = UIStyle.NeonBar.new()
+	_hud_anomaly_bar.setup_bar(Color("#00A8E8"), COL_CYAN, 14.0, false, false, "bar_fill_cyan")
+	_hud_anomaly_bar.value = 100.0
+	anom_v.add_child(_hud_anomaly_bar)
+
 	# Boss HP Bar (hidden until Boss spawns)
 	var boss_glass: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	boss_glass.visible = false
@@ -2281,16 +2605,25 @@ func _build_hud() -> void:
 
 
 func _build_banners() -> void:
-	# Sleek Holographic Wave Banner Overlay (Non-blocking, purely visual)
+	# Sleek Holographic Wave Banner Overlay (Non-blocking, flexible width for long localized text)
+	var wb_holder: MarginContainer = MarginContainer.new()
+	wb_holder.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	wb_holder.offset_top = 306.0
+	wb_holder.offset_bottom = 456.0
+	wb_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_holder.add_theme_constant_override("margin_left", 36)
+	wb_holder.add_theme_constant_override("margin_right", 36)
+	_ui_layer.add_child(wb_holder)
+
+	var wb_center: CenterContainer = CenterContainer.new()
+	wb_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wb_holder.add_child(wb_center)
+
 	_wave_banner_box = PanelContainer.new()
-	_wave_banner_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_wave_banner_box.offset_left = -360.0
-	_wave_banner_box.offset_right = 360.0
-	_wave_banner_box.offset_top = 312.0
-	_wave_banner_box.offset_bottom = 420.0
+	_wave_banner_box.custom_minimum_size = Vector2(560.0, 0.0)
 	_wave_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_wave_banner_box.visible = false
-	_ui_layer.add_child(_wave_banner_box)
+	wb_center.add_child(_wave_banner_box)
 
 	var wb_v: VBoxContainer = VBoxContainer.new()
 	wb_v.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2305,7 +2638,8 @@ func _build_banners() -> void:
 	_wave_banner = Label.new()
 	_wave_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_wave_banner.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	UIStyle.apply_display_font(_wave_banner, 52, COL_CYAN, true)
+	_wave_banner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UIStyle.apply_display_font(_wave_banner, 50, COL_CYAN, true)
 	_wave_banner.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.10, 0.92))
 	_wave_banner.add_theme_constant_override("outline_size", 8)
 	_wave_banner.add_theme_color_override("font_shadow_color", Color(0.0, 0.90, 1.0, 0.45))
@@ -3777,7 +4111,9 @@ func _build_pause_overlay() -> void:
 	restart_btn.custom_minimum_size = Vector2(0.0, 94.0)
 	restart_btn.setup_style(COL_PURPLE, false, 28, 18, 24, 14, 14.0, 0.24, "restart", 30, "btn_dark_purple")
 	_attach_button_juice(restart_btn)
-	restart_btn.pressed.connect(_start_new_run)
+	restart_btn.pressed.connect(func() -> void:
+		_on_restart_or_replay_pressed(false)
+	)
 	_pause_restart_btn = restart_btn
 	vb.add_child(restart_btn)
 
@@ -3966,7 +4302,7 @@ func _build_gameover_overlay() -> void:
 	play_again_btn.setup_style(COL_CYAN, true, 34, 22, 28, 16, 22.0, 0.48, "restart", 32, "btn_cyan")
 	_attach_button_juice(play_again_btn)
 	play_again_btn.pressed.connect(func() -> void:
-		_run_post_game_transition(_start_new_run)
+		_on_restart_or_replay_pressed(true)
 	)
 	_go_play_again_btn = play_again_btn
 	vb.add_child(play_again_btn)

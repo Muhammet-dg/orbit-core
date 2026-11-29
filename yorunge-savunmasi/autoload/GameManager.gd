@@ -9,6 +9,13 @@ enum GameState {
 	GAME_OVER,
 }
 
+enum OrbitalAnomaly {
+	NONE,
+	METEOR_SHOWER,
+	SOLAR_STORM,
+	EMP_FIELD,
+}
+
 signal state_changed(new_state: GameState)
 signal stats_updated()
 signal hp_changed(current: float, maximum: float)
@@ -29,6 +36,9 @@ signal streak_changed(streak_count: int, multiplier: float, tiered_up: bool, was
 signal ship_tier_changed(new_tier: int)
 signal aegis_shield_changed(charges: int)
 signal aegis_shield_broken()
+signal anomaly_started(anomaly_type: int, duration: float)
+signal anomaly_updated(anomaly_type: int, time_ratio: float)
+signal anomaly_ended(anomaly_type: int)
 
 const BASE_DAMAGE: float = 16.0
 const BASE_FIRE_RATE: float = 3.2
@@ -95,8 +105,15 @@ var aegis_shield_charges: int = 0
 # Weekly Mutator & Starter Drop AD state
 var is_weekly_run: bool = false
 var active_mutator: Dictionary = {}
+var _weekly_start_best_wave: int = 0
 var starter_drop_used: bool = false
 var starter_drop_time_left: float = 0.0
+
+# In-run Orbital Anomaly Event state
+var active_anomaly: int = OrbitalAnomaly.NONE
+var anomaly_time_left: float = 0.0
+var anomaly_duration: float = 9.0
+var last_anomaly_type: int = OrbitalAnomaly.NONE
 
 
 func _process(delta: float) -> void:
@@ -106,6 +123,15 @@ func _process(delta: float) -> void:
 		invuln_timer = maxf(0.0, invuln_timer - delta)
 	if starter_drop_time_left > 0.0:
 		starter_drop_time_left = maxf(0.0, starter_drop_time_left - delta)
+	if active_anomaly != OrbitalAnomaly.NONE:
+		anomaly_time_left = maxf(0.0, anomaly_time_left - delta)
+		var a_ratio: float = clampf(anomaly_time_left / maxf(anomaly_duration, 0.1), 0.0, 1.0)
+		anomaly_updated.emit(active_anomaly, a_ratio)
+		if anomaly_time_left <= 0.0:
+			var ended_type: int = active_anomaly
+			active_anomaly = OrbitalAnomaly.NONE
+			anomaly_time_left = 0.0
+			anomaly_ended.emit(ended_type)
 	if overdrive_active:
 		overdrive_time_left = maxf(0.0, overdrive_time_left - delta)
 		var t_ratio: float = clampf(overdrive_time_left / OVERDRIVE_DURATION, 0.0, 1.0)
@@ -149,8 +175,13 @@ func start_new_run(weekly_mode: bool = false) -> void:
 
 	is_weekly_run = weekly_mode
 	active_mutator = SaveManager.get_current_weekly_mutator() if weekly_mode else {}
+	_weekly_start_best_wave = SaveManager.weekly_best_wave if weekly_mode else 0
 	starter_drop_used = false
 	starter_drop_time_left = 10.0 if not weekly_mode else 0.0
+	active_anomaly = OrbitalAnomaly.NONE
+	anomaly_time_left = 0.0
+	anomaly_duration = 9.0
+	last_anomaly_type = OrbitalAnomaly.NONE
 
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.record_mission_progress("wave", current_wave, true)
@@ -269,7 +300,35 @@ func get_damage() -> float:
 
 
 func get_fire_rate() -> float:
-	return BASE_FIRE_RATE * fire_rate_mult
+	return BASE_FIRE_RATE * fire_rate_mult * get_anomaly_fire_rate_mult()
+
+
+func start_anomaly(anomaly_type: int, duration: float = 9.0) -> void:
+	if anomaly_type == OrbitalAnomaly.NONE:
+		return
+	active_anomaly = anomaly_type
+	last_anomaly_type = anomaly_type
+	anomaly_duration = maxf(4.0, duration)
+	anomaly_time_left = anomaly_duration
+	anomaly_started.emit(active_anomaly, anomaly_duration)
+	anomaly_updated.emit(active_anomaly, 1.0)
+
+
+func clear_anomaly() -> void:
+	if active_anomaly == OrbitalAnomaly.NONE:
+		return
+	var ended_type: int = active_anomaly
+	active_anomaly = OrbitalAnomaly.NONE
+	anomaly_time_left = 0.0
+	anomaly_ended.emit(ended_type)
+
+
+func get_anomaly_fire_rate_mult() -> float:
+	return 1.22 if active_anomaly == OrbitalAnomaly.SOLAR_STORM else 1.0
+
+
+func get_anomaly_projectile_speed_mult() -> float:
+	return 1.40 if active_anomaly == OrbitalAnomaly.SOLAR_STORM else 1.0
 
 
 func add_score(points: int) -> void:
@@ -430,11 +489,15 @@ func trigger_revive() -> void:
 
 
 func finish_run() -> void:
+	clear_anomaly()
 	runs_since_interstitial += 1
 	base_run_crystals = run_crystals
-	is_new_best_wave = SaveManager.record_run_result(current_wave, score)
 	if is_weekly_run:
 		SaveManager.record_weekly_wave(current_wave)
+		SaveManager.total_runs += 1
+		is_new_best_wave = current_wave > _weekly_start_best_wave
+	else:
+		is_new_best_wave = SaveManager.record_run_result(current_wave, score)
 	if run_crystals > 0:
 		SaveManager.add_crystals(run_crystals)
 	SaveManager.save_data()
@@ -459,6 +522,7 @@ func double_run_crystals() -> void:
 
 
 func advance_wave() -> void:
+	clear_anomaly()
 	current_wave += 1
 	reroll_used_this_wave = false
 	starter_drop_time_left = 0.0

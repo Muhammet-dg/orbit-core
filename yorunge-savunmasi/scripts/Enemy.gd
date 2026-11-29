@@ -111,7 +111,8 @@ func setup(type: EnemyType, wave: int, spawn_pos: Vector2, initial_impulse: Vect
 			base_color = Color("#FFE14D")
 		EnemyType.BOSS:
 			radius = 74.0
-			var boss_tier: int = maxi(1, int(ceil(float(wave_level) / 5.0)))
+			var boss_interval: float = float(maxi(2, GameManager.get_mutator_boss_interval()))
+			var boss_tier: int = maxi(1, int(ceil(float(wave_level) / boss_interval)))
 			max_hp = (440.0 + float(boss_tier - 1) * 320.0) * (1.0 + float(wave_level - 1) * 0.14)
 			move_speed = 62.0 * minf(1.35, spd_scale)
 			contact_damage = 24.0

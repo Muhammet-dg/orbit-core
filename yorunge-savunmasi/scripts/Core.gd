@@ -379,6 +379,20 @@ func _update_overdrive_beam(delta: float) -> void:
 			beam_impact.emit(comet.global_position, Color(1.65, 1.32, 0.35, 1.0))
 			hit_any = true
 
+	for node: Node in get_tree().get_nodes_in_group("meteors"):
+		if not (node is CrystalMeteor):
+			continue
+		var meteor: CrystalMeteor = node as CrystalMeteor
+		if not meteor.is_alive():
+			continue
+		var m_hit: Vector2 = _project_onto_beam(meteor.global_position, beam_start, forward, meteor.radius + BEAM_HALF_WIDTH)
+		if m_hit.x > 0.0:
+			var is_crit: bool = randf() < minf(0.90, GameManager.crit_chance + 0.25)
+			var dmg: float = tick_base_dmg * (GameManager.crit_multiplier if is_crit else 1.0)
+			meteor.take_damage(dmg, is_crit)
+			beam_impact.emit(meteor.global_position, Color(0.25, 1.52, 1.75, 1.0))
+			hit_any = true
+
 	AudioManager.play_beam_tick()
 	GameManager.request_shake(5.5 if hit_any else 3.2, 0.11)
 
@@ -546,6 +560,18 @@ func _fire_railgun_volley(muzzle_origin: Vector2, forward: Vector2, right: Vecto
 				comet.take_damage(dmg, is_crit)
 				beam_impact.emit(comet.global_position, Color(1.75, 1.42, 0.45, 1.0))
 
+		# Also pierce Crystal Meteors during Meteor Shower!
+		for m_node: Node in get_tree().get_nodes_in_group("meteors"):
+			if not (m_node is CrystalMeteor):
+				continue
+			var meteor: CrystalMeteor = m_node as CrystalMeteor
+			if not meteor.is_alive():
+				continue
+			var m_proj: Vector2 = _project_onto_beam(meteor.global_position, start_pos, dir, meteor.radius + RAILGUN_HALF_WIDTH)
+			if m_proj.x > 0.0:
+				meteor.take_damage(dmg, is_crit)
+				beam_impact.emit(meteor.global_position, Color(0.25, 1.52, 1.75, 1.0))
+
 		_spawn_railgun_visual(start_pos, end_pos, Color(1.9, 1.6, 0.65, 1.0) if is_crit else beam_col, 8.5 if is_crit else 6.0)
 
 		# Ricochet Chain Lightning jumps from first hit enemy!
@@ -612,6 +638,7 @@ func _spawn_railgun_visual(world_start: Vector2, world_end: Vector2, color: Colo
 		"width": width,
 		"age": 0.0,
 		"duration": 0.24,
+		"mastered": SaveManager.is_skin_mastered(SaveManager.equipped_skin),
 	})
 
 
@@ -629,7 +656,8 @@ func _update_orbital_drones(delta: float) -> void:
 
 	var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
 	var comets: Array[Node] = get_tree().get_nodes_in_group("comets")
-	if enemies.is_empty() and comets.is_empty():
+	var meteors: Array[Node] = get_tree().get_nodes_in_group("meteors")
+	if enemies.is_empty() and comets.is_empty() and meteors.is_empty():
 		return
 
 	var count: int = GameManager.orbital_drone_count
@@ -675,6 +703,22 @@ func _update_orbital_drones(delta: float) -> void:
 			if drone_pos.distance_squared_to(comet.global_position) <= c_dist * c_dist:
 				comet.take_damage(drone_dmg, false)
 				_drone_hit_cooldowns[cid] = 0.30
+				AudioManager.play_hit()
+				drone_impact.emit(drone_pos, impact_col, is_cryo)
+
+		for m_node: Node in meteors:
+			if not (m_node is CrystalMeteor):
+				continue
+			var meteor: CrystalMeteor = m_node as CrystalMeteor
+			if not meteor.is_alive():
+				continue
+			var mid: int = meteor.get_instance_id()
+			if _drone_hit_cooldowns.has(mid):
+				continue
+			var m_dist: float = DRONE_RADIUS + meteor.radius
+			if drone_pos.distance_squared_to(meteor.global_position) <= m_dist * m_dist:
+				meteor.take_damage(drone_dmg, false)
+				_drone_hit_cooldowns[mid] = 0.28
 				AudioManager.play_hit()
 				drone_impact.emit(drone_pos, impact_col, is_cryo)
 
@@ -866,12 +910,17 @@ func _draw_railgun_beams() -> void:
 		var start_p: Vector2 = b["start"] as Vector2
 		var end_p: Vector2 = b["end"] as Vector2
 		var pts: PackedVector2Array = b["pts"] as PackedVector2Array
+		var mastered: bool = bool(b.get("mastered", false))
 
 		# Outer straight golden plasma sheath
 		draw_line(start_p, end_p, Color(col.r, col.g, col.b, alpha * 0.30), w * 3.8, true)
 		draw_line(start_p, end_p, Color(col.r, col.g, col.b, alpha * 0.68), w * 1.4, true)
 		# Jagged crackling white-gold lightning arc
 		if pts.size() >= 2:
+			if mastered:
+				draw_polyline(pts, Color(1.90, 1.56, 0.55, alpha * 0.68), maxf(4.2, w * 1.45), true)
+				for p_idx: int in range(1, pts.size() - 1, 2):
+					draw_circle(pts[p_idx], maxf(2.6, w * 0.55), Color(1.0, 0.96, 0.72, alpha * 0.85))
 			draw_polyline(pts, Color(1.0, 0.98, 0.85, alpha * 0.98), maxf(2.0, w * 0.62), true)
 
 

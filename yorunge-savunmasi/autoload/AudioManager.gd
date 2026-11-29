@@ -67,6 +67,7 @@ func _synthesize_all_sounds() -> void:
 	_streams["beam_tick"] = _synth_beam_tick()
 	_streams["comet_spawn"] = _synth_comet_spawn()
 	_streams["evolution"] = _synth_evolution()
+	_streams["anomaly_start"] = _synth_anomaly_start()
 	_streams["synth_bass"] = _synth_bass_pulse()
 	_streams["synth_arp"] = _synth_arp_blip()
 
@@ -229,6 +230,11 @@ func play_comet_spawn() -> void:
 
 func play_evolution() -> void:
 	play_sfx("evolution", -2.0, 1.0, 1.0, 0)
+
+
+func play_anomaly_start() -> void:
+	play_sfx("anomaly_start", -3.5, 0.96, 1.04, 120)
+	vibrate(26, 0.55)
 
 
 func _acquire_player() -> AudioStreamPlayer:
@@ -598,4 +604,22 @@ func _synth_arp_blip() -> AudioStreamWAV:
 		var env: float = minf(1.0, t / 0.005) * exp(-t * 22.0)
 		var tri: float = (2.0 / PI) * asin(sin(phase))
 		samples[i] = (sin(phase) * 0.55 + tri * 0.45) * env * 0.52
+	return _samples_to_wav(samples)
+
+
+func _synth_anomaly_start() -> AudioStreamWAV:
+	var duration: float = 0.46
+	var count: int = int(duration * float(SAMPLE_RATE))
+	var samples: PackedFloat32Array = PackedFloat32Array()
+	samples.resize(count)
+	var phase: float = 0.0
+	var phase_h: float = 0.0
+	for i: int in range(count):
+		var progress: float = float(i) / float(count)
+		var freq: float = lerpf(280.0, 840.0, sin(progress * PI * 0.85))
+		phase += TAU * freq / float(SAMPLE_RATE)
+		phase_h += TAU * (freq * 1.498) / float(SAMPLE_RATE)
+		var env: float = minf(1.0, progress * 10.0) * pow(1.0 - progress, 1.15)
+		var shimmer: float = sin(phase) * 0.60 + sin(phase_h) * 0.35
+		samples[i] = tanh(shimmer * 1.15) * env * 0.68
 	return _samples_to_wav(samples)

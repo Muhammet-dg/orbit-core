@@ -10,3 +10,11 @@ Thumbs.db
 desktop.ini
 *.tmp
 *.bak
+
+# Android & export build artifacts
+*.apk
+*.apk.idsig
+*.idsig
+*.aab
+*.keystore
+*.jks

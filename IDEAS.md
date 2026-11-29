@@ -52,11 +52,15 @@
 
 ---
 
-## 2026-11-29 — Yeni Fikir Önerileri
+## 2026-11-29 — Uygulanan Özellikler
 
-### 10. Koşu İçi Yörünge Anomalileri (Orbital Events)
+### 10. ~~Koşu İçi Yörünge Anomalileri (Orbital Events)~~ ✅ UYGULANDI (2026-11-29)
 - **Kategori:** Oynanış Çeşitliliği & Görsel Şölen (Juice)
-- **Özet:** Dalga 4'ten itibaren rastgele dalgalarda 8–10 saniyelik özel uzay olayları tetiklenir: *Meteor Yağmuru* (ekranı çapraz geçen vurulabilir kristal göktaşları — parçalanınca ekstra kristal ve Overdrive şarjı verir), *Solar Fırtına* (ekran kenarından geçen ateş dalgası mermi hızını artırır) veya *EMP Alanı* (düşmanları geçici olarak yavaşlatan elektrik parlaması). Her dalganın aynı tempoda akmasını kırarak yüksek heyecanlı anlar oluşturur.
+- **Özet:** Dalga 4'ten itibaren (Dalga 4'te garantili, sonrasında %65 olasılıkla, art arda tekrar etmeden) 8.8–9.2 saniyelik 3 özel uzay olayı eklendi: **Meteor Yağmuru** (vurulabilir `CrystalMeteor` göktaşları — parçalanınca 3 kristal + Overdrive şarjı bırakır), **Solar Fırtına** (+%40 mermi hızı, +%22 ateş hızı ve güneş rüzgârı efektleri) ve **EMP Alanı** (düşmanları %38 yavaşlatıp şoklayan elektrik şimşekleri). Üst HUD'da sayaçlı anomali çubuğu ve EN/TR duyuru şeridiyle çalışır.
+
+---
+
+## 2026-11-29 — Yeni Fikir Önerileri
 
 ### 11. Boss Sonrası Taktik İkmal Kapsülü (Post-Boss Supply Pod)
 - **Kategori:** Stratejik Risk-Ödül & Ödüllü Reklam Dönüşümü

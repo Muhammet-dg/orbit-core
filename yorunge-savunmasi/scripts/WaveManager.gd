@@ -4,6 +4,7 @@ extends Node
 signal spawn_enemy_requested(enemy_type: Enemy.EnemyType, wave: int, spawn_pos: Vector2)
 signal boss_warning_started(wave: int)
 signal supply_comet_requested(wave: int)
+signal orbital_anomaly_requested(anomaly_type: int, wave: int)
 signal wave_progress_changed(progress: float)
 signal wave_cleared(wave: int)
 
@@ -19,6 +20,9 @@ var _boss_intro_timer: float = 0.0
 var _pending_boss_spawn: bool = false
 var _pending_comet_spawn: bool = false
 var _comet_spawn_timer: float = 0.0
+var _pending_anomaly: bool = false
+var _anomaly_trigger_timer: float = 0.0
+var _pending_anomaly_type: int = GameManager.OrbitalAnomaly.NONE
 var _clear_delay_timer: float = -1.0
 
 
@@ -32,6 +36,9 @@ func reset() -> void:
 	_pending_boss_spawn = false
 	_pending_comet_spawn = false
 	_comet_spawn_timer = 0.0
+	_pending_anomaly = false
+	_anomaly_trigger_timer = 0.0
+	_pending_anomaly_type = GameManager.OrbitalAnomaly.NONE
 	_clear_delay_timer = -1.0
 	wave_progress_changed.emit(0.0)
 
@@ -66,6 +73,23 @@ func start_wave(wave: int) -> void:
 	else:
 		_pending_comet_spawn = false
 		_comet_spawn_timer = 0.0
+
+	# From Wave 4+, schedule a dynamic 8-10s Orbital Anomaly (guaranteed on Wave 4, 65% thereafter)
+	_pending_anomaly = false
+	_anomaly_trigger_timer = 0.0
+	_pending_anomaly_type = GameManager.OrbitalAnomaly.NONE
+	if _wave_number >= 4 and (_wave_number == 4 or randf() < 0.65):
+		var choices: Array[int] = [
+			GameManager.OrbitalAnomaly.METEOR_SHOWER,
+			GameManager.OrbitalAnomaly.SOLAR_STORM,
+			GameManager.OrbitalAnomaly.EMP_FIELD,
+		]
+		if choices.has(GameManager.last_anomaly_type):
+			choices.erase(GameManager.last_anomaly_type)
+		choices.shuffle()
+		_pending_anomaly = true
+		_pending_anomaly_type = choices[0]
+		_anomaly_trigger_timer = randf_range(3.4, 5.6)
 
 	wave_progress_changed.emit(0.0)
 
@@ -107,6 +131,12 @@ func _process(delta: float) -> void:
 		if _comet_spawn_timer <= 0.0:
 			_pending_comet_spawn = false
 			supply_comet_requested.emit(_wave_number)
+
+	if _pending_anomaly:
+		_anomaly_trigger_timer -= delta
+		if _anomaly_trigger_timer <= 0.0:
+			_pending_anomaly = false
+			orbital_anomaly_requested.emit(_pending_anomaly_type, _wave_number)
 
 	if not _spawn_queue.is_empty():
 		_spawn_timer -= delta
@@ -157,32 +187,56 @@ func _build_wave_queue(wave: int) -> Array[int]:
 		return queue
 
 	if wave == 2:
-		for _i: int in range(15):
-			queue.append(Enemy.EnemyType.SWARM)
-		for _i: int in range(3):
-			queue.append(Enemy.EnemyType.TANK)
+		if is_boss_wave:
+			for _i: int in range(8):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(2):
+				queue.append(Enemy.EnemyType.TANK)
+		else:
+			for _i: int in range(15):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(3):
+				queue.append(Enemy.EnemyType.TANK)
 		queue.shuffle()
 		return queue
 
 	if wave == 3:
-		for _i: int in range(14):
-			queue.append(Enemy.EnemyType.SWARM)
-		for _i: int in range(3):
-			queue.append(Enemy.EnemyType.TANK)
-		for _i: int in range(5):
-			queue.append(Enemy.EnemyType.SPLITTER)
+		if is_boss_wave:
+			for _i: int in range(6):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(2):
+				queue.append(Enemy.EnemyType.TANK)
+			for _i: int in range(3):
+				queue.append(Enemy.EnemyType.SPLITTER)
+		else:
+			for _i: int in range(14):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(3):
+				queue.append(Enemy.EnemyType.TANK)
+			for _i: int in range(5):
+				queue.append(Enemy.EnemyType.SPLITTER)
 		queue.shuffle()
 		return queue
 
 	if wave == 4:
-		for _i: int in range(13):
-			queue.append(Enemy.EnemyType.SWARM)
-		for _i: int in range(3):
-			queue.append(Enemy.EnemyType.TANK)
-		for _i: int in range(4):
-			queue.append(Enemy.EnemyType.SPLITTER)
-		for _i: int in range(6):
-			queue.append(Enemy.EnemyType.ORBITER)
+		if is_boss_wave:
+			for _i: int in range(5):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(2):
+				queue.append(Enemy.EnemyType.TANK)
+			for _i: int in range(2):
+				queue.append(Enemy.EnemyType.SPLITTER)
+			for _i: int in range(3):
+				queue.append(Enemy.EnemyType.ORBITER)
+		else:
+			for _i: int in range(13):
+				queue.append(Enemy.EnemyType.SWARM)
+			for _i: int in range(3):
+				queue.append(Enemy.EnemyType.TANK)
+			for _i: int in range(4):
+				queue.append(Enemy.EnemyType.SPLITTER)
+			for _i: int in range(6):
+				queue.append(Enemy.EnemyType.ORBITER)
 		queue.shuffle()
 		return queue
 

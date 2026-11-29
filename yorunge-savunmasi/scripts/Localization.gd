@@ -224,6 +224,15 @@ const STRINGS: Dictionary = {
 		"mastery_progress_fmt": "MASTERY %s  •  %d/%d",
 		"mastery_claim_fmt": "MASTERY +%d",
 		"mastery_maxed": "★ MASTERED AURA",
+
+		# In-Run Orbital Anomalies
+		"anomaly_meteor_banner": "★ METEOR SHOWER! ★",
+		"anomaly_meteor_hud": "METEOR SHOWER  •  SHOOT FOR CRYSTALS",
+		"anomaly_solar_banner": "★ SOLAR STORM! ★",
+		"anomaly_solar_hud": "SOLAR STORM  •  +40% SHOT SPEED",
+		"anomaly_emp_banner": "★ EMP FIELD! ★",
+		"anomaly_emp_hud": "EMP FIELD  •  ENEMIES SLOWED",
+		"ft_meteor_shatter": "+OVERDRIVE!",
 	},
 
 	LANG_TR: {
@@ -438,6 +447,15 @@ const STRINGS: Dictionary = {
 		"mastery_progress_fmt": "USTALIK %s  •  %d/%d",
 		"mastery_claim_fmt": "USTALIK +%d",
 		"mastery_maxed": "★ USTA AURASI",
+
+		# Koşu İçi Yörünge Anomalileri
+		"anomaly_meteor_banner": "★ METEOR YAĞMURU! ★",
+		"anomaly_meteor_hud": "METEOR YAĞMURU  •  KRİSTAL İÇİN VUR",
+		"anomaly_solar_banner": "★ SOLAR FIRTINA! ★",
+		"anomaly_solar_hud": "SOLAR FIRTINA  •  +%40 MERMİ HIZI",
+		"anomaly_emp_banner": "★ EMP ALANI! ★",
+		"anomaly_emp_hud": "EMP ALANI  •  DÜŞMANLAR YAVAŞLADI",
+		"ft_meteor_shatter": "+AŞIRI YÜK!",
 	},
 }
 
