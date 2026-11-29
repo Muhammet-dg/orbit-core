@@ -62,10 +62,6 @@
 - **Kategori:** Stratejik Risk-Ödül & Ödüllü Reklam Dönüşümü
 - **Özet:** Her Boss dalgası temizlendiğinde (Dalga 5, 10, 15... veya `Boss Rush` Boss dalgaları) kart seçiminden hemen önce pixel-art **Taktik İkmal Kapsülü** açılır. Oyuncu koşu kristali harcayarak veya opsiyonel 1 ödüllü reklamla (`supply_pod`) **+1 Geçici Kalkan Yükü** (tüm sınıflarda çekirdek etrafında Aegis bariyeri çizer, en fazla 3 yük birikir), **Tam Çekirdek Onarımı** (doluya yakınsa +15 Maks Can) veya **Sonraki Dalga 2x Kristal** (üst HUD rozetiyle) takviyelerinden birini seçip ardından kart seçimine geçer.
 
----
-
-## 2026-11-29 — Yeni Fikir Önerileri
-
-### 12. Düşman & Sinerji Kodeksi + Oyun Sonu Build Özeti (Codex & Run Recap)
+### 12. ~~Düşman & Sinerji Kodeksi + Oyun Sonu Build Özeti (Codex & Run Recap)~~ ✅ UYGULANDI (2026-11-29)
 - **Kategori:** Uzun Vadeli Tutundurma (Retention) & Keşif Hissi
-- **Özet:** Görevler veya Ana Menü altından erişilen çevrimdışı bir **Kodeks** ekranı, karşılaşılan düşman tiplerini, keşfedilen Sinerji Evrimlerini (`3/3`) ve kariyer istatistiklerini (en uzun hasarsız seri, toplam Boss zaferi vb.) listeler; ilk kez keşfedilen her kayıt için tek seferlik **+25/+50 Kristal** keşif ödülü verir. Ayrıca Oyun Sonu ekranına o koşuda toplanan yükseltme ikonlarının mini dizilimi eklenerek farklı sinerjileri deneme isteği artırılır.
+- **Özet:** Görevler penceresine `GÖREVLER | KODEKS` sekmesi eklendi; `CodexDatabase.gd` ile 6 tehdit/kuyruklu yıldız (`EnemyGlyphPreview` vektörel önizlemeleriyle), 3 Sinerji Evrimi ve 4 kariyer istatistiği (Toplam Yok Etme, Yenilen Boss, En Uzun Seri, Toplam Koşu) takip edilir. İlk kez keşfedilen her kayıt için tek seferlik `+25`/`+50` kristal ödülü verilir; Oyun Sonu ekranında da kaydırılabilir panel içinde o koşuda toplanan yükseltme ve evrim ikonlarının `KOŞU DİZİLİMİ` özeti gösterilir.

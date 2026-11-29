@@ -367,6 +367,7 @@ func register_enemy_kill(base_score: int) -> int:
 	SaveManager.record_mission_progress("kills", 1)
 	SaveManager.record_mission_progress("streak", no_hit_kill_streak, true)
 	SaveManager.record_skin_kill(SaveManager.equipped_skin, 1)
+	SaveManager.record_career_kill(no_hit_kill_streak)
 
 	if tiered_up:
 		AudioManager.play_sfx("card_select", -5.0, 1.12, 1.24, 0)
@@ -379,6 +380,7 @@ func add_run_crystals(raw_amount: int) -> int:
 	var gained: int = maxi(1, int(round(float(raw_amount) * crystal_value_mult * wave_boost_mult)))
 	run_crystals += gained
 	SaveManager.record_mission_progress("crystals", gained)
+	SaveManager.record_career_crystals(gained)
 	if get_active_core_passive() == CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
 		add_overdrive_charge(1.8)
 	run_crystals_changed.emit(run_crystals)
@@ -640,6 +642,7 @@ func apply_upgrade(upgrade_id: String) -> void:
 			crit_chance = minf(0.95, crit_chance + 0.20)
 
 	if is_evo:
+		SaveManager.discover_codex_entry(upgrade_id)
 		AudioManager.play_evolution()
 	else:
 		AudioManager.play_card_select()

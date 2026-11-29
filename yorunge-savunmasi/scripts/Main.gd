@@ -172,6 +172,9 @@ var _go_wave_value: Label
 var _go_score_value: Label
 var _go_kills_value: Label
 var _go_crystals_value: Label
+var _go_build_panel: PanelContainer
+var _go_build_title: Label
+var _go_build_flow: HFlowContainer
 var _go_cache_btn: Button
 var _go_double_btn: Button
 var _go_play_again_btn: UIStyle.GlowButton
@@ -179,6 +182,11 @@ var _go_menu_btn: UIStyle.GlowButton
 
 var _missions_overlay: Control
 var _missions_title_label: Label
+var _missions_tab_missions_btn: UIStyle.GlowButton
+var _missions_tab_codex_btn: UIStyle.GlowButton
+var _missions_tab_page: VBoxContainer
+var _codex_tab_page: VBoxContainer
+var _missions_active_tab: int = 0
 var _missions_weekly_box: VBoxContainer
 var _missions_list_box: VBoxContainer
 var _missions_streak_label: Label
@@ -289,6 +297,7 @@ func _connect_signals() -> void:
 	SaveManager.skin_changed.connect(_on_skin_changed)
 	SaveManager.mastery_updated.connect(_on_mastery_updated)
 	SaveManager.weekly_updated.connect(_on_weekly_updated)
+	SaveManager.codex_updated.connect(_on_codex_updated)
 
 
 func _process(delta: float) -> void:
@@ -633,6 +642,7 @@ func _on_comet_damaged(amount: float, is_crit: bool, hit_pos: Vector2) -> void:
 
 func _on_comet_destroyed(world_pos: Vector2, wave: int) -> void:
 	GameManager.record_supply_comet_destroyed()
+	SaveManager.discover_codex_entry("enemy_comet")
 	GameManager.add_overdrive_charge(18.0)
 	AudioManager.play_wave_clear()
 	_effects.spawn_explosion(world_pos, COL_GOLD, 42, 460.0, 1.55)
@@ -892,6 +902,11 @@ func _on_enemy_died(enemy: Enemy) -> void:
 
 	if enemy.is_boss():
 		SaveManager.record_mission_progress("boss_kills", 1)
+		SaveManager.record_career_boss_kill()
+
+	var codex_id: String = CodexDatabase.enemy_type_to_codex_id(enemy.enemy_type)
+	if not codex_id.is_empty():
+		SaveManager.discover_codex_entry(codex_id)
 
 	# Charge Overdrive ring on kill
 	var od_gain: float = 35.0 if enemy.is_boss() else (9.5 if enemy.enemy_type == Enemy.EnemyType.TANK else 4.8)
@@ -1130,7 +1145,9 @@ func _on_run_crystals_changed(new_amount: int) -> void:
 func _on_saved_crystals_changed(_new_total: int) -> void:
 	_refresh_menu_stats()
 	if _missions_overlay != null and _missions_overlay.visible:
+		_refresh_missions_tab_buttons()
 		_rebuild_missions_content()
+		_rebuild_codex_content()
 	if _skins_overlay != null and _skins_overlay.visible:
 		_rebuild_skins_content()
 
@@ -1175,6 +1192,13 @@ func _on_weekly_updated() -> void:
 	_refresh_run_restart_buttons()
 	if _missions_overlay != null and _missions_overlay.visible:
 		_rebuild_missions_content()
+
+
+func _on_codex_updated() -> void:
+	_refresh_missions_badge()
+	if _missions_overlay != null and _missions_overlay.visible:
+		_refresh_missions_tab_buttons()
+		_rebuild_codex_content()
 
 
 func _refresh_skins_badge() -> void:
@@ -1403,6 +1427,8 @@ func _apply_localization() -> void:
 		_go_play_again_btn.text = Localization.t("go_play_again")
 	if _go_menu_btn != null:
 		_go_menu_btn.text = Localization.t("go_main_menu")
+	if _go_build_title != null:
+		_go_build_title.text = Localization.t("go_run_build")
 
 	# Dynamic panels & buttons
 	_refresh_menu_stats()
@@ -1413,7 +1439,9 @@ func _apply_localization() -> void:
 	if _hud_anomaly_box != null and _hud_anomaly_box.visible:
 		_refresh_anomaly_hud_style(GameManager.active_anomaly)
 	if _missions_overlay != null and _missions_overlay.visible:
+		_refresh_missions_tab_buttons()
 		_rebuild_missions_content()
+		_rebuild_codex_content()
 	if _skins_overlay != null and _skins_overlay.visible:
 		_rebuild_skins_content()
 
@@ -1980,6 +2008,7 @@ func _open_game_over() -> void:
 	_go_score_value.text = "%d" % GameManager.score
 	_go_kills_value.text = "%d" % GameManager.enemies_killed
 	_go_crystals_value.text = "+%d" % GameManager.run_crystals
+	_populate_gameover_build_recap()
 
 	var can_cache: bool = GameManager.bonus_caches_earned > 0 and not GameManager.bonus_cache_opened
 	_go_cache_btn.visible = can_cache
@@ -1992,6 +2021,47 @@ func _open_game_over() -> void:
 	_refresh_run_restart_buttons()
 
 	_show_overlay(_gameover_overlay)
+
+
+func _populate_gameover_build_recap() -> void:
+	if _go_build_panel == null or _go_build_flow == null:
+		return
+	for child: Node in _go_build_flow.get_children():
+		child.queue_free()
+
+	var count_added: int = 0
+	for item: Dictionary in UpgradeDatabase.get_all_upgrade_entries():
+		var uid: String = str(item["id"])
+		var stacks: int = int(GameManager.acquired_upgrades.get(uid, 0))
+		if stacks <= 0:
+			continue
+		var rarity: int = int(item["rarity"])
+		var is_evo: bool = rarity == UpgradeDatabase.Rarity.EVOLUTION
+		var col: Color = UpgradeDatabase.get_rarity_color(rarity)
+		var chip_key: String = "panel_topbar_pink" if is_evo else ("panel_topbar_gold" if rarity == UpgradeDatabase.Rarity.EPIC else "panel_topbar")
+
+		var pill: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		pill.configure_pixel(chip_key, 10, 6, Color(col.r, col.g, col.b, 0.24 if is_evo else 0.12), 8 if is_evo else 4)
+
+		var hbox: HBoxContainer = HBoxContainer.new()
+		hbox.alignment = BoxContainer.ALIGNMENT_CENTER
+		hbox.add_theme_constant_override("separation", 6)
+		pill.add_child(hbox)
+
+		var icon: UpgradeIcon = UpgradeIcon.new()
+		icon.custom_minimum_size = Vector2(28.0, 28.0)
+		icon.setup(uid, col)
+		hbox.add_child(icon)
+
+		var lbl: Label = Label.new()
+		lbl.text = "★" if is_evo else "x%d" % stacks
+		UIStyle.apply_display_font(lbl, 17, COL_GOLD if is_evo else col.lightened(0.12), is_evo)
+		hbox.add_child(lbl)
+
+		_go_build_flow.add_child(pill)
+		count_added += 1
+
+	_go_build_panel.visible = count_added > 0
 
 
 func _refresh_run_restart_buttons() -> void:
@@ -3555,27 +3625,63 @@ func _build_missions_overlay() -> void:
 	UIStyle.apply_display_font(_missions_wallet_label, 22, COL_GOLD, false)
 	wallet_h.add_child(_missions_wallet_label)
 
+	# Segmented Tab Switcher: MISSIONS | CODEX
+	var tab_row: HBoxContainer = HBoxContainer.new()
+	tab_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	tab_row.add_theme_constant_override("separation", 12)
+	vb.add_child(tab_row)
+
+	var tab_m_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	tab_m_btn.text = Localization.t("tab_missions")
+	tab_m_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_m_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	tab_m_btn.setup_style(COL_GOLD, true, 22, 14, 14, 8, 12.0, 0.36, "trophy", 24, "btn_gold")
+	_attach_button_juice(tab_m_btn)
+	tab_m_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_set_missions_tab(0)
+	)
+	_missions_tab_missions_btn = tab_m_btn
+	tab_row.add_child(_missions_tab_missions_btn)
+
+	var tab_c_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+	tab_c_btn.text = Localization.t("tab_codex")
+	tab_c_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tab_c_btn.custom_minimum_size = Vector2(0.0, 74.0)
+	tab_c_btn.setup_style(COL_CYAN, false, 22, 14, 14, 8, 8.0, 0.16, "star", 24, "panel_topbar")
+	_attach_button_juice(tab_c_btn)
+	tab_c_btn.pressed.connect(func() -> void:
+		AudioManager.play_ui_click()
+		_set_missions_tab(1)
+	)
+	_missions_tab_codex_btn = tab_c_btn
+	tab_row.add_child(_missions_tab_codex_btn)
+
+	_missions_tab_page = VBoxContainer.new()
+	_missions_tab_page.add_theme_constant_override("separation", 16)
+	vb.add_child(_missions_tab_page)
+
 	_missions_streak_label = Label.new()
 	_missions_streak_label.text = "DAILY STREAK: 0 DAYS  •  COMPLETE ALL 3 FOR BONUS"
 	_missions_streak_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UIStyle.apply_body_font(_missions_streak_label, 20, UIStyle.COL_TEXT_SUB, true)
-	vb.add_child(_missions_streak_label)
+	_missions_tab_page.add_child(_missions_streak_label)
 
 	var rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
 	rule.setup(COL_GOLD, true)
-	vb.add_child(rule)
+	_missions_tab_page.add_child(rule)
 
 	_missions_weekly_box = VBoxContainer.new()
 	_missions_weekly_box.add_theme_constant_override("separation", 10)
-	vb.add_child(_missions_weekly_box)
+	_missions_tab_page.add_child(_missions_weekly_box)
 
 	_missions_list_box = VBoxContainer.new()
 	_missions_list_box.add_theme_constant_override("separation", 14)
-	vb.add_child(_missions_list_box)
+	_missions_tab_page.add_child(_missions_list_box)
 
 	var bonus_rule: UIStyle.AccentDivider = UIStyle.AccentDivider.new()
 	bonus_rule.setup(COL_GOLD, false)
-	vb.add_child(bonus_rule)
+	_missions_tab_page.add_child(bonus_rule)
 
 	var streak_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	streak_btn.text = "COMPLETE ALL 3 (+80)"
@@ -3584,7 +3690,12 @@ func _build_missions_overlay() -> void:
 	_attach_button_juice(streak_btn)
 	streak_btn.pressed.connect(_on_claim_daily_streak_pressed)
 	_missions_streak_btn = streak_btn
-	vb.add_child(_missions_streak_btn)
+	_missions_tab_page.add_child(_missions_streak_btn)
+
+	_codex_tab_page = VBoxContainer.new()
+	_codex_tab_page.visible = false
+	_codex_tab_page.add_theme_constant_override("separation", 14)
+	vb.add_child(_codex_tab_page)
 
 	var close_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	close_btn.text = Localization.t("btn_close")
@@ -3603,8 +3714,233 @@ func _open_missions_overlay() -> void:
 	AudioManager.play_ui_click()
 	SaveManager.ensure_daily_missions_current()
 	SaveManager.ensure_weekly_challenge_current()
-	_rebuild_missions_content()
+	var total_claimable: int = SaveManager.get_claimable_mission_count()
+	var codex_claimable: int = SaveManager.get_claimable_codex_count()
+	_missions_active_tab = 1 if (codex_claimable > 0 and codex_claimable == total_claimable) else 0
+	_set_missions_tab(_missions_active_tab)
 	_show_overlay(_missions_overlay)
+
+
+func _set_missions_tab(tab_idx: int) -> void:
+	_missions_active_tab = clampi(tab_idx, 0, 1)
+	if _missions_tab_page != null:
+		_missions_tab_page.visible = (_missions_active_tab == 0)
+	if _codex_tab_page != null:
+		_codex_tab_page.visible = (_missions_active_tab == 1)
+	_refresh_missions_tab_buttons()
+	if _missions_active_tab == 0:
+		_rebuild_missions_content()
+	else:
+		_rebuild_codex_content()
+
+
+func _refresh_missions_tab_buttons() -> void:
+	var codex_claimable: int = SaveManager.get_claimable_codex_count()
+	if _missions_title_label != null:
+		_missions_title_label.text = Localization.t("missions_title") if _missions_active_tab == 0 else Localization.t("tab_codex")
+	if _missions_tab_missions_btn != null:
+		_missions_tab_missions_btn.text = Localization.t("tab_missions")
+		var active_m: bool = (_missions_active_tab == 0)
+		_missions_tab_missions_btn.setup_style(COL_GOLD, active_m, 22, 14, 14, 8, 12.0 if active_m else 6.0, 0.36 if active_m else 0.12, "trophy", 24, "btn_gold" if active_m else "panel_topbar")
+	if _missions_tab_codex_btn != null:
+		_missions_tab_codex_btn.text = Localization.tf("tab_codex_badge", [codex_claimable]) if codex_claimable > 0 else Localization.t("tab_codex")
+		var active_c: bool = (_missions_active_tab == 1)
+		_missions_tab_codex_btn.setup_style(COL_CYAN, active_c, 22, 14, 14, 8, 12.0 if active_c else 6.0, 0.36 if active_c else 0.14, "star", 24, "btn_cyan" if active_c else ("panel_topbar_gold" if codex_claimable > 0 else "panel_topbar"))
+
+
+func _rebuild_codex_content() -> void:
+	if _codex_tab_page == null:
+		return
+	for child: Node in _codex_tab_page.get_children():
+		child.queue_free()
+
+	if _missions_wallet_label != null:
+		_missions_wallet_label.text = "%d" % SaveManager.crystals
+
+	# 1. Career Statistics Summary Card (2x2 Grid)
+	var career_panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+	career_panel.configure_pixel("panel_topbar", 24, 18, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.22), 14)
+	_codex_tab_page.add_child(career_panel)
+
+	var career_v: VBoxContainer = VBoxContainer.new()
+	career_v.add_theme_constant_override("separation", 10)
+	career_panel.add_child(career_v)
+
+	var career_hdr: Label = Label.new()
+	career_hdr.text = Localization.t("codex_career_title")
+	career_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_display_font(career_hdr, 20, COL_CYAN, true)
+	career_v.add_child(career_hdr)
+
+	var career_grid: GridContainer = GridContainer.new()
+	career_grid.columns = 2
+	career_grid.add_theme_constant_override("h_separation", 20)
+	career_grid.add_theme_constant_override("v_separation", 8)
+	career_v.add_child(career_grid)
+
+	_add_codex_stat_cell(career_grid, Localization.t("codex_stat_kills"), "%d" % SaveManager.career_kills, UIStyle.COL_TEXT_BRIGHT)
+	_add_codex_stat_cell(career_grid, Localization.t("codex_stat_bosses"), "%d" % SaveManager.career_boss_kills, COL_MAGENTA.lightened(0.18))
+	_add_codex_stat_cell(career_grid, Localization.t("codex_stat_streak"), "%d" % SaveManager.career_best_streak, COL_GOLD)
+	_add_codex_stat_cell(career_grid, Localization.t("codex_stat_runs"), "%d" % SaveManager.total_runs, COL_CYAN)
+
+	# 2. Synergy Evolutions (X/3)
+	var evo_disc_count: int = 0
+	for evo_e: Dictionary in CodexDatabase.EVOLUTION_ENTRIES:
+		if SaveManager.is_codex_discovered(str(evo_e["id"])):
+			evo_disc_count += 1
+
+	var evo_hdr: Label = Label.new()
+	evo_hdr.text = Localization.tf("codex_evo_section", [evo_disc_count, CodexDatabase.EVOLUTION_ENTRIES.size()])
+	UIStyle.apply_display_font(evo_hdr, 21, COL_GOLD, true)
+	_codex_tab_page.add_child(evo_hdr)
+
+	for evo_e: Dictionary in CodexDatabase.EVOLUTION_ENTRIES:
+		var eid: String = str(evo_e["id"])
+		var accent: Color = evo_e["accent"] as Color
+		var reward: int = int(evo_e["reward"])
+		var disc: bool = SaveManager.is_codex_discovered(eid)
+		var can_claim: bool = SaveManager.can_claim_codex(eid)
+
+		var upg_data: Dictionary = {}
+		for u_entry: Dictionary in UpgradeDatabase.EVOLUTIONS:
+			if str(u_entry["id"]) == eid:
+				upg_data = u_entry
+				break
+
+		var e_card: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		var ck: String = "card_gold" if can_claim else ("card_pink" if disc else "card_dim")
+		e_card.configure_pixel(ck, 20, 14, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.28) if can_claim else Color(0, 0, 0, 0), 14 if can_claim else 0)
+		_codex_tab_page.add_child(e_card)
+
+		var row: HBoxContainer = HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 14)
+		e_card.add_child(row)
+
+		var icon: UpgradeIcon = UpgradeIcon.new()
+		icon.custom_minimum_size = Vector2(58.0, 58.0)
+		icon.setup(eid, accent if disc else Color("#4C5D7A"))
+		icon.modulate = Color.WHITE if disc else Color(0.55, 0.60, 0.72, 0.65)
+		row.add_child(icon)
+
+		var txt_v: VBoxContainer = VBoxContainer.new()
+		txt_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		txt_v.add_theme_constant_override("separation", 3)
+		row.add_child(txt_v)
+
+		var title_l: Label = Label.new()
+		title_l.text = UpgradeDatabase.get_upgrade_title(upg_data) if disc else Localization.t("codex_locked")
+		UIStyle.apply_display_font(title_l, 20, UIStyle.COL_TEXT_BRIGHT if disc else UIStyle.COL_TEXT_DIM, disc)
+		txt_v.add_child(title_l)
+
+		var syn_l: Label = Label.new()
+		syn_l.text = UpgradeDatabase.get_synergy_label(upg_data)
+		UIStyle.apply_body_font(syn_l, 16, COL_GOLD if disc else UIStyle.COL_TEXT_DIM, true)
+		txt_v.add_child(syn_l)
+
+		_add_codex_status_control(row, eid, disc, can_claim, reward)
+
+	# 3. Threat Archive (6 Enemies & Comet in 2-Column Grid)
+	var enemy_disc_count: int = 0
+	for en_e: Dictionary in CodexDatabase.ENEMY_ENTRIES:
+		if SaveManager.is_codex_discovered(str(en_e["id"])):
+			enemy_disc_count += 1
+
+	var en_hdr: Label = Label.new()
+	en_hdr.text = Localization.tf("codex_enemy_section", [enemy_disc_count, CodexDatabase.ENEMY_ENTRIES.size()])
+	UIStyle.apply_display_font(en_hdr, 21, COL_CYAN, true)
+	_codex_tab_page.add_child(en_hdr)
+
+	var en_grid: GridContainer = GridContainer.new()
+	en_grid.columns = 2
+	en_grid.add_theme_constant_override("h_separation", 12)
+	en_grid.add_theme_constant_override("v_separation", 12)
+	_codex_tab_page.add_child(en_grid)
+
+	for en_e: Dictionary in CodexDatabase.ENEMY_ENTRIES:
+		var cid: String = str(en_e["id"])
+		var accent: Color = en_e["accent"] as Color
+		var reward: int = int(en_e["reward"])
+		var disc: bool = SaveManager.is_codex_discovered(cid)
+		var can_claim: bool = SaveManager.can_claim_codex(cid)
+
+		var tile: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
+		tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var ck: String = "card_gold" if can_claim else ("card_cyan" if disc else "card_dim")
+		tile.configure_pixel(ck, 16, 14, Color(COL_GOLD.r, COL_GOLD.g, COL_GOLD.b, 0.24) if can_claim else Color(0, 0, 0, 0), 12 if can_claim else 0)
+		en_grid.add_child(tile)
+
+		var tv: VBoxContainer = VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 8)
+		tile.add_child(tv)
+
+		var top_h: HBoxContainer = HBoxContainer.new()
+		top_h.alignment = BoxContainer.ALIGNMENT_CENTER
+		top_h.add_theme_constant_override("separation", 10)
+		tv.add_child(top_h)
+
+		var glyph: CodexDatabase.EnemyGlyphPreview = CodexDatabase.EnemyGlyphPreview.new()
+		glyph.setup(cid, accent, disc)
+		top_h.add_child(glyph)
+
+		var info_v: VBoxContainer = VBoxContainer.new()
+		info_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_v.add_theme_constant_override("separation", 2)
+		top_h.add_child(info_v)
+
+		var name_l: Label = Label.new()
+		name_l.text = CodexDatabase.get_entry_title(cid) if disc else Localization.t("codex_locked")
+		name_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UIStyle.apply_display_font(name_l, 17, accent.lightened(0.18) if disc else UIStyle.COL_TEXT_DIM, disc)
+		info_v.add_child(name_l)
+
+		var desc_l: Label = Label.new()
+		desc_l.text = CodexDatabase.get_entry_desc(cid) if disc else Localization.t("codex_undiscovered")
+		desc_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		UIStyle.apply_body_font(desc_l, 15, UIStyle.COL_TEXT_SUB if disc else UIStyle.COL_TEXT_DIM, false)
+		info_v.add_child(desc_l)
+
+		_add_codex_status_control(tv, cid, disc, can_claim, reward)
+
+
+func _add_codex_stat_cell(grid: GridContainer, label_txt: String, val_txt: String, col: Color) -> void:
+	var cell: HBoxContainer = HBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", 8)
+	grid.add_child(cell)
+
+	var l: Label = Label.new()
+	l.text = label_txt
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UIStyle.apply_body_font(l, 17, UIStyle.COL_TEXT_SUB, true)
+	cell.add_child(l)
+
+	var v: Label = Label.new()
+	v.text = val_txt
+	v.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UIStyle.apply_display_font(v, 20, col, false)
+	cell.add_child(v)
+
+
+func _add_codex_status_control(parent: Control, entry_id: String, disc: bool, can_claim: bool, reward: int) -> void:
+	if can_claim:
+		var claim_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
+		claim_btn.text = Localization.tf("codex_claim_fmt", [reward])
+		claim_btn.custom_minimum_size = Vector2(180.0, 62.0)
+		claim_btn.setup_style(COL_GOLD, true, 19, 12, 12, 8, 12.0, 0.36, "crystal", 22, "btn_gold")
+		_attach_button_juice(claim_btn)
+		claim_btn.pressed.connect(func() -> void:
+			var gained: int = SaveManager.claim_codex_reward(entry_id)
+			if gained > 0:
+				AudioManager.play_upgrade_buy()
+		)
+		parent.add_child(claim_btn)
+	else:
+		var tag: Label = Label.new()
+		tag.text = Localization.t("codex_claimed") if disc else Localization.t("codex_undiscovered")
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		UIStyle.apply_label_font(tag, 15, UIStyle.COL_EMERALD if disc else UIStyle.COL_TEXT_DIM, true)
+		parent.add_child(tag)
 
 
 func _rebuild_missions_content() -> void:
@@ -4534,15 +4870,23 @@ func _build_gameover_overlay() -> void:
 	_gameover_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_gameover_overlay)
 
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	_gameover_overlay.add_child(scroll)
+
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_gameover_overlay.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 
 	var panel: UIStyle.GlassPanel = UIStyle.GlassPanel.new()
 	panel.name = "Content"
-	panel.custom_minimum_size = Vector2(800.0, 0.0)
-	panel.configure_pixel("panel_popup_cyan", 48, 46, Color(0.0, 0.94, 1.0, 0.28), 26)
+	panel.custom_minimum_size = Vector2(820.0, 0.0)
+	panel.configure_pixel("panel_popup_cyan", 44, 40, Color(0.0, 0.94, 1.0, 0.28), 26)
 	center.add_child(panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -4591,6 +4935,29 @@ func _build_gameover_overlay() -> void:
 	_go_score_value = _add_stat_row(stats_grid, Localization.t("go_stat_score"), "0", UIStyle.COL_TEXT_BRIGHT, "score", "score")
 	_go_kills_value = _add_stat_row(stats_grid, Localization.t("go_stat_destroyed"), "0", UIStyle.COL_TEXT_BRIGHT, "skull", "destroyed")
 	_go_crystals_value = _add_stat_row(stats_grid, Localization.t("go_stat_crystals"), "+0", COL_GOLD, "crystal", "crystals")
+
+	# Compact Run Build Recap Strip (icons of upgrades & evolutions collected this run)
+	_go_build_panel = PanelContainer.new()
+	_go_build_panel.visible = false
+	_go_build_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_go_build_panel.add_theme_stylebox_override("panel", UIStyle.make_pixel_stylebox("panel_topbar", 22, 14))
+	vb.add_child(_go_build_panel)
+
+	var build_v: VBoxContainer = VBoxContainer.new()
+	build_v.add_theme_constant_override("separation", 10)
+	_go_build_panel.add_child(build_v)
+
+	_go_build_title = Label.new()
+	_go_build_title.text = Localization.t("go_run_build")
+	_go_build_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UIStyle.apply_label_font(_go_build_title, 18, COL_CYAN, true)
+	build_v.add_child(_go_build_title)
+
+	_go_build_flow = HFlowContainer.new()
+	_go_build_flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	_go_build_flow.add_theme_constant_override("h_separation", 8)
+	_go_build_flow.add_theme_constant_override("v_separation", 8)
+	build_v.add_child(_go_build_flow)
 
 	var cache_btn: UIStyle.GlowButton = UIStyle.GlowButton.new()
 	cache_btn.text = Localization.t("go_cache_ad")

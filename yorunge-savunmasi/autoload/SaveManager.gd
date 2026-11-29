@@ -7,6 +7,7 @@ signal missions_updated()
 signal skin_changed(skin_id: String)
 signal mastery_updated(skin_id: String)
 signal weekly_updated()
+signal codex_updated()
 
 const SAVE_PATH: String = "user://save_data.json"
 
@@ -79,6 +80,14 @@ var weekly_key: String = ""
 var weekly_attempts_left: int = WeeklyMutatorDatabase.DEFAULT_WEEKLY_ATTEMPTS
 var weekly_best_wave: int = 0
 var weekly_reward_claimed: bool = false
+
+# Codex Discoveries & Career Stats
+var codex_discovered: Array[String] = []
+var codex_claimed: Array[String] = []
+var career_kills: int = 0
+var career_boss_kills: int = 0
+var career_best_streak: int = 0
+var career_crystals_earned: int = 0
 
 
 func _ready() -> void:
@@ -161,6 +170,26 @@ func load_data() -> void:
 	weekly_best_wave = maxi(0, int(data.get("weekly_best_wave", 0)))
 	weekly_reward_claimed = bool(data.get("weekly_reward_claimed", false))
 
+	# Codex Discoveries & Career Stats (backward compatible)
+	codex_discovered.clear()
+	var saved_disc: Variant = data.get("codex_discovered", [])
+	if saved_disc is Array:
+		for cid_var: Variant in (saved_disc as Array):
+			var cid: String = str(cid_var)
+			if CodexDatabase.has_entry(cid) and not codex_discovered.has(cid):
+				codex_discovered.append(cid)
+	codex_claimed.clear()
+	var saved_clm: Variant = data.get("codex_claimed", [])
+	if saved_clm is Array:
+		for cid_var: Variant in (saved_clm as Array):
+			var cid: String = str(cid_var)
+			if CodexDatabase.has_entry(cid) and not codex_claimed.has(cid):
+				codex_claimed.append(cid)
+	career_kills = maxi(0, int(data.get("career_kills", 0)))
+	career_boss_kills = maxi(0, int(data.get("career_boss_kills", 0)))
+	career_best_streak = maxi(0, int(data.get("career_best_streak", 0)))
+	career_crystals_earned = maxi(0, int(data.get("career_crystals_earned", 0)))
+
 	# Daily Missions (backward compatible)
 	daily_date = str(data.get("daily_date", ""))
 	daily_streak = maxi(0, int(data.get("daily_streak", 0)))
@@ -214,6 +243,12 @@ func save_data() -> void:
 		"weekly_attempts_left": weekly_attempts_left,
 		"weekly_best_wave": weekly_best_wave,
 		"weekly_reward_claimed": weekly_reward_claimed,
+		"codex_discovered": codex_discovered,
+		"codex_claimed": codex_claimed,
+		"career_kills": career_kills,
+		"career_boss_kills": career_boss_kills,
+		"career_best_streak": career_best_streak,
+		"career_crystals_earned": career_crystals_earned,
 	}
 	var file: FileAccess = FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if file == null:
@@ -437,6 +472,7 @@ func get_claimable_mission_count() -> int:
 		count += 1
 	if can_claim_weekly_reward():
 		count += 1
+	count += get_claimable_codex_count()
 	return count
 
 
@@ -659,3 +695,67 @@ func claim_weekly_reward() -> int:
 	weekly_updated.emit()
 	missions_updated.emit()
 	return reward
+
+
+# ---------------------------------------------------------------------------
+# CODEX DISCOVERIES & CAREER STATS
+# ---------------------------------------------------------------------------
+
+func is_codex_discovered(entry_id: String) -> bool:
+	return codex_discovered.has(entry_id)
+
+
+func is_codex_claimed(entry_id: String) -> bool:
+	return codex_claimed.has(entry_id)
+
+
+func can_claim_codex(entry_id: String) -> bool:
+	return is_codex_discovered(entry_id) and not is_codex_claimed(entry_id)
+
+
+func discover_codex_entry(entry_id: String) -> bool:
+	if entry_id.is_empty() or not CodexDatabase.has_entry(entry_id):
+		return false
+	if codex_discovered.has(entry_id):
+		return false
+	codex_discovered.append(entry_id)
+	save_data()
+	codex_updated.emit()
+	missions_updated.emit()
+	return true
+
+
+func claim_codex_reward(entry_id: String) -> int:
+	if not can_claim_codex(entry_id):
+		return 0
+	var reward: int = CodexDatabase.get_entry_reward(entry_id)
+	codex_claimed.append(entry_id)
+	crystals += reward
+	save_data()
+	crystals_changed.emit(crystals)
+	codex_updated.emit()
+	missions_updated.emit()
+	return reward
+
+
+func get_claimable_codex_count() -> int:
+	var count: int = 0
+	for cid: String in codex_discovered:
+		if not codex_claimed.has(cid):
+			count += 1
+	return count
+
+
+func record_career_kill(current_streak: int) -> void:
+	career_kills += 1
+	if current_streak > career_best_streak:
+		career_best_streak = current_streak
+
+
+func record_career_boss_kill() -> void:
+	career_boss_kills += 1
+
+
+func record_career_crystals(amount: int) -> void:
+	if amount > 0:
+		career_crystals_earned += amount
