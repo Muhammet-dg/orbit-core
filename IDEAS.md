@@ -49,3 +49,19 @@
 ### 9. ~~Koşu Başlangıcı Destek Kartı (Starter Drop AD) & Sınıf Ustalık Kilometre Taşları~~ ✅ UYGULANDI (2026-11-28)
 - **Kategori:** Monetization & Uzun Vadeli İlerleme
 - **Özet:** Normal koşularda Dalga 1'in ilk 10 saniyesinde ekran altında tek dokunuşla açılabilen `BAŞLANGIÇ KARTI (REKLAM)` (rastgele 1 Yaygın/Nadir kart) eklendi. Ayrıca 5 sınıfın her biri için 3 kademeli Ustalık Kilometre Taşı (`100` / `350` / `800` yok etme) takip edilerek Kostümler penceresinden kristal ödülleri ve 3. kademede kozmetik **Usta Aurası + Altın İz** açılır.
+
+---
+
+## 2026-11-29 — Yeni Fikir Önerileri
+
+### 10. Koşu İçi Yörünge Anomalileri (Orbital Events)
+- **Kategori:** Oynanış Çeşitliliği & Görsel Şölen (Juice)
+- **Özet:** Dalga 4'ten itibaren rastgele dalgalarda 8–10 saniyelik özel uzay olayları tetiklenir: *Meteor Yağmuru* (ekranı çapraz geçen vurulabilir kristal göktaşları — parçalanınca ekstra kristal ve Overdrive şarjı verir), *Solar Fırtına* (ekran kenarından geçen ateş dalgası mermi hızını artırır) veya *EMP Alanı* (düşmanları geçici olarak yavaşlatan elektrik parlaması). Her dalganın aynı tempoda akmasını kırarak yüksek heyecanlı anlar oluşturur.
+
+### 11. Boss Sonrası Taktik İkmal Kapsülü (Post-Boss Supply Pod)
+- **Kategori:** Stratejik Risk-Ödül & Ödüllü Reklam Dönüşümü
+- **Özet:** Her Boss yenildiğinde (Dalga 5, 10, 15...) kart seçiminden hemen önce kısa bir **İkmal Kapsülü** sunulur: oyuncu o koşuda topladığı kristallerin küçük bir kısmını harcayarak veya opsiyonel 1 ödüllü reklam izleyerek **+1 Geçici Kalkan Yükü**, **Tam Çekirdek Onarımı** ya da **Sonraki Dalga 2x Kristal** takviyelerinden birini seçebilir. Boss zaferini tatmin edici bir ödül anına dönüştürür ve geç dalgalarda ödüllü reklam dönüşümünü artırır.
+
+### 12. Düşman & Sinerji Kodeksi + Oyun Sonu Build Özeti (Codex & Run Recap)
+- **Kategori:** Uzun Vadeli Tutundurma (Retention) & Keşif Hissi
+- **Özet:** Görevler veya Ana Menü altından erişilen çevrimdışı bir **Kodeks** ekranı, karşılaşılan düşman tiplerini, keşfedilen Sinerji Evrimlerini (`3/3`) ve kariyer istatistiklerini (en uzun hasarsız seri, toplam Boss zaferi vb.) listeler; ilk kez keşfedilen her kayıt için tek seferlik **+25/+50 Kristal** keşif ödülü verir. Ayrıca Oyun Sonu ekranına o koşuda toplanan yükseltme ikonlarının mini dizilimi eklenerek farklı sinerjileri deneme isteği artırılır.
