@@ -19,8 +19,8 @@ const SOLAR_AURA_RADIUS: float = 185.0
 const GRAVITY_WELL_RADIUS: float = 250.0
 const KEYBOARD_MOVE_SPEED: float = 720.0
 
-var turret_angle: float = -PI * 0.5
-var target_angle: float = -PI * 0.5
+var turret_angle: float = - PI * 0.5
+var target_angle: float = - PI * 0.5
 
 var _time: float = 0.0
 var _fire_cooldown: float = 0.0
@@ -119,7 +119,7 @@ func _get_play_bounds() -> Rect2:
 	var half_w: float = vis.x * 0.5
 	var half_h: float = vis.y * 0.5
 	var pad_x: float = 58.0
-	var top_limit: float = -half_h + 190.0
+	var top_limit: float = - half_h + 190.0
 	var bot_limit: float = half_h - 175.0
 	return Rect2(Vector2(-half_w + pad_x, top_limit), Vector2((half_w - pad_x) * 2.0, maxf(200.0, bot_limit - top_limit)))
 
@@ -142,13 +142,13 @@ func set_target_world_position(world_pos: Vector2) -> void:
 
 
 func set_aim_world_position(_world_pos: Vector2) -> void:
-	turret_angle = -PI * 0.5
-	target_angle = -PI * 0.5
+	turret_angle = - PI * 0.5
+	target_angle = - PI * 0.5
 
 
 func set_aim_direction(_dir: Vector2) -> void:
-	turret_angle = -PI * 0.5
-	target_angle = -PI * 0.5
+	turret_angle = - PI * 0.5
+	target_angle = - PI * 0.5
 
 
 func _refresh_ship_sprite(pop_anim: bool) -> void:
@@ -181,6 +181,9 @@ func _update_ship_sprite_transform() -> void:
 
 	if _damage_flash > 0.05:
 		_ship_sprite.modulate = Color.WHITE.lerp(Color(1.9, 0.35, 0.48, 1.0), _damage_flash)
+	elif GameManager.invuln_timer > 0.0:
+		var blink: float = 0.65 + 0.35 * sin(_time * 24.0)
+		_ship_sprite.modulate = Color(1.15, 1.35, 1.55, blink)
 	elif GameManager.overdrive_active:
 		var od_pulse: float = 1.18 + sin(_time * 36.0) * 0.12
 		_ship_sprite.modulate = Color(od_pulse, od_pulse, od_pulse, 1.0)
@@ -201,8 +204,8 @@ func reset_for_run() -> void:
 	_velocity = Vector2.ZERO
 	_bank_angle = 0.0
 	_thrust_boost = 0.0
-	turret_angle = -PI * 0.5
-	target_angle = -PI * 0.5
+	turret_angle = - PI * 0.5
+	target_angle = - PI * 0.5
 	GameManager.player_position = global_position
 
 	_fire_cooldown = 0.12
@@ -294,8 +297,8 @@ func _process(delta: float) -> void:
 	_thrust_boost = lerpf(_thrust_boost, target_thrust, 1.0 - exp(-14.0 * delta))
 
 	# Always fire straight upward in vertical space shooter mode
-	turret_angle = -PI * 0.5
-	target_angle = -PI * 0.5
+	turret_angle = - PI * 0.5
+	target_angle = - PI * 0.5
 
 	# Overdrive Continuous Plasma Beam vs Class-Specific Auto-Fire Weapon
 	if GameManager.overdrive_active:
@@ -794,50 +797,18 @@ func _draw() -> void:
 	var primary_col: Color = skin["core_hdr"] as Color
 	var drone_base: Color = skin["drone_hdr"] as Color
 	var cryo_col: Color = Color(0.55, 1.50, 1.75, 1.0)
-	var ship_r: float = _get_ship_world_height() * 0.52
 
-	# 1. Animated Neon Engine Thruster Plume underneath the ship (classic vertical shooter feel!)
+	# 1. Animated Neon Engine Thruster Plume underneath the ship (only the ship, no surrounding circles)
 	_draw_thruster_plume(primary_col)
 
-	# 2. Subtle Gameplay Auras around the moving ship (no cluttering center tower/orbit rings!)
-	if GameManager.state == GameManager.GameState.PLAYING:
-		_draw_passive_field(primary_col, ship_r)
+	# 2. Overdrive Vertical Plasma Beam shooting straight upward from ship nose
+	if GameManager.state == GameManager.GameState.PLAYING and GameManager.overdrive_active:
+		_draw_overdrive_beam(Vector2(0.0, -_get_ship_nose_offset() + _recoil), Vector2.UP, skin)
 
-		# Subtle Overdrive charge / active arc hugging the ship
-		var od_r: float = ship_r + 12.0
-		if GameManager.overdrive_active:
-			var t_ratio: float = clampf(GameManager.overdrive_time_left / GameManager.OVERDRIVE_DURATION, 0.0, 1.0)
-			draw_arc(Vector2.ZERO, od_r, -PI * 0.5, -PI * 0.5 + TAU * t_ratio, 40, Color(1.75, 0.42, 1.15, 0.90), 3.6, true)
-		else:
-			var od_ratio: float = clampf(GameManager.overdrive_charge / GameManager.OVERDRIVE_MAX_CHARGE, 0.0, 1.0)
-			if od_ratio > 0.05:
-				var ready_pulse: float = 1.0 + (0.35 * sin(_time * 12.0) if od_ratio >= 1.0 else 0.0)
-				var od_col: Color = Color(1.65 * ready_pulse, 1.25 * ready_pulse, 0.35, 0.85) if od_ratio >= 1.0 else Color(1.45, 0.32, 0.82, 0.48)
-				draw_arc(Vector2.ZERO, od_r, -PI * 0.5, -PI * 0.5 + TAU * od_ratio, 36, od_col, 2.8 if od_ratio >= 1.0 else 2.0, true)
-
-		# Invulnerability shield flash after Revive / Aegis Block
-		if GameManager.invuln_timer > 0.0:
-			var shield_alpha: float = 0.55 + sin(_time * 22.0) * 0.30
-			draw_arc(Vector2.ZERO, ship_r + 18.0, 0.0, TAU, 40, Color(primary_col.r, primary_col.g, primary_col.b, shield_alpha), 4.0, true)
-
-		# Overdrive Vertical Plasma Beam shooting straight upward from ship nose
-		if GameManager.overdrive_active:
-			_draw_overdrive_beam(Vector2(0.0, -_get_ship_nose_offset() + _recoil), Vector2.UP, skin)
-
-	# 3. Class Mastery Tier 3 Cosmetic Golden Halo
-	if SaveManager.is_skin_mastered(SaveManager.equipped_skin):
-		var m_r: float = ship_r + 16.0
-		var m_col: Color = Color(1.65, 1.35, 0.55, 0.65)
-		for m_idx: int in range(4):
-			var ma: float = -_time * 1.1 + float(m_idx) * (PI * 0.5)
-			draw_arc(Vector2.ZERO, m_r, ma, ma + 0.50, 10, Color(m_col.r, m_col.g, m_col.b, 0.42), 2.4, true)
-			var spark_p: Vector2 = Vector2(cos(ma + 0.25), sin(ma + 0.25)) * m_r
-			draw_circle(spark_p, 2.8, Color(1.0, 0.96, 0.80, 0.88))
-
-	# 4. Crackling Sovereign Railgun beams
+	# 3. Crackling Sovereign Railgun beams
 	_draw_railgun_beams()
 
-	# 5. Fallback procedural jet silhouette only if sprite missing
+	# 4. Fallback procedural jet silhouette only if sprite missing
 	if _ship_sprite == null or _ship_sprite.texture == null:
 		var fallback_pts: PackedVector2Array = PackedVector2Array([
 			Vector2(0.0, -34.0),
@@ -847,7 +818,7 @@ func _draw() -> void:
 		])
 		draw_colored_polygon(fallback_pts, primary_col)
 
-	# 6. Orbital Drones orbiting around the ship
+	# 5. Orbital Drones flying around the ship (no ring around ship)
 	if GameManager.orbital_drone_count > 0:
 		_draw_orbital_drones(cryo_col if GameManager.has_cryo_satellites else drone_base, GameManager.has_cryo_satellites)
 
@@ -895,42 +866,6 @@ func _draw_thruster_plume(primary_col: Color) -> void:
 	])
 	draw_colored_polygon(core_poly, core_col)
 	draw_circle(base_p + down_dir * 4.0, flame_w * 0.42, Color(0.85, 0.96, 1.0, 0.75))
-
-
-func _draw_passive_field(primary_col: Color, ship_r: float) -> void:
-	# Render Aegis Shield barrier for ANY class whenever shield charges > 0
-	if GameManager.aegis_shield_charges > 0:
-		var shield_r: float = ship_r + 16.0 + sin(_time * 4.2) * 2.0
-		draw_circle(Vector2.ZERO, shield_r, Color(0.0, 0.94, 1.0, 0.08))
-		draw_arc(Vector2.ZERO, shield_r, 0.0, TAU, 44, Color(0.2, 1.45, 1.75, 0.72), 2.8, true)
-		for h_i: int in range(6):
-			var ha: float = -_time * 0.7 + float(h_i) * (TAU / 6.0)
-			draw_arc(Vector2.ZERO, shield_r + 4.0, ha, ha + 0.32, 6, Color(0.5, 1.6, 1.85, 0.85), 2.2, true)
-		if GameManager.aegis_shield_charges >= 2:
-			draw_arc(Vector2.ZERO, shield_r + 9.0, 0.0, TAU, 44, Color(0.65, 1.65, 1.95, 0.55), 2.0, true)
-
-	match GameManager.get_active_core_passive():
-		CoreSkinDatabase.CorePassive.AEGIS_SHIELD:
-			pass
-		CoreSkinDatabase.CorePassive.SOLAR_AURA:
-			var wave_r: float = SOLAR_AURA_RADIUS * (0.94 + 0.06 * sin(_time * 5.0))
-			draw_circle(Vector2.ZERO, wave_r, Color(1.0, 0.45, 0.08, 0.05))
-			draw_arc(Vector2.ZERO, SOLAR_AURA_RADIUS, 0.0, TAU, 56, Color(1.65, 0.65, 0.14, 0.25), 2.2, true)
-			var heat_pulse: float = fmod(_time * 0.85, 1.0)
-			draw_arc(Vector2.ZERO, lerpf(ship_r + 8.0, SOLAR_AURA_RADIUS, heat_pulse), 0.0, TAU, 48, Color(1.65, 0.78, 0.18, (1.0 - heat_pulse) * 0.28), 2.0, true)
-		CoreSkinDatabase.CorePassive.GRAVITY_WELL:
-			draw_circle(Vector2.ZERO, GRAVITY_WELL_RADIUS, Color(0.62, 0.18, 0.95, 0.045))
-			draw_arc(Vector2.ZERO, GRAVITY_WELL_RADIUS, 0.0, TAU, 64, Color(1.15, 0.42, 1.68, 0.24), 2.0, true)
-			var pull_t: float = fmod(_time * 0.75, 1.0)
-			var pull_r: float = lerpf(GRAVITY_WELL_RADIUS, ship_r + 12.0, pull_t)
-			draw_arc(Vector2.ZERO, pull_r, 0.0, TAU, 48, Color(1.25, 0.45, 1.75, sin(pull_t * PI) * 0.28), 1.8, true)
-		CoreSkinDatabase.CorePassive.NANO_REGEN:
-			if GameManager.current_hp < GameManager.max_hp:
-				var regen_p: float = fmod(_time * 0.65, 1.0)
-				draw_arc(Vector2.ZERO, lerpf(ship_r + 6.0, ship_r + 48.0, regen_p), 0.0, TAU, 40, Color(0.25, 1.65, 0.95, (1.0 - regen_p) * 0.42), 2.6, true)
-		CoreSkinDatabase.CorePassive.GOLDEN_OVERCHARGE:
-			var g_p: float = fmod(_time * 0.45, 1.0)
-			draw_arc(Vector2.ZERO, lerpf(ship_r + 12.0, GameManager.get_effective_magnet_range() * 0.55, g_p), 0.0, TAU, 48, Color(primary_col.r, primary_col.g, primary_col.b, (1.0 - g_p) * 0.15), 1.8, true)
 
 
 func _draw_railgun_beams() -> void:
@@ -981,13 +916,10 @@ func _draw_overdrive_beam(origin: Vector2, forward: Vector2, skin: Dictionary) -
 
 func _draw_orbital_drones(drone_col: Color, is_cryo: bool) -> void:
 	var count: int = GameManager.orbital_drone_count
-	draw_arc(Vector2.ZERO, DRONE_ORBIT_RADIUS, 0.0, TAU, 56, Color(drone_col.r, drone_col.g, drone_col.b, 0.14 if is_cryo else 0.09), 1.6, true)
 
 	for i: int in range(count):
 		var a: float = _drone_angle + (float(i) / float(count)) * TAU
 		var dpos: Vector2 = Vector2(cos(a), sin(a)) * DRONE_ORBIT_RADIUS
-
-		draw_arc(Vector2.ZERO, DRONE_ORBIT_RADIUS, a - 0.42, a, 12, Color(drone_col.r, drone_col.g, drone_col.b, 0.42), 4.2 if is_cryo else 3.8, true)
 
 		var spin: float = _time * (7.0 if is_cryo else 5.0) + float(i)
 		var r: float = DRONE_RADIUS * (1.14 if is_cryo else 1.0)

@@ -265,10 +265,6 @@ class SkinPreview:
 		var c: Vector2 = size * 0.5
 		var s: float = minf(size.x, size.y) * 0.5
 
-		# Neon orbital halo backing
-		draw_circle(c, s * 0.88, Color(accent.r, accent.g, accent.b, 0.12))
-		draw_arc(c, s * 0.88, 0.0, TAU, 36, Color(accent.r, accent.g, accent.b, 0.36), 1.8, true)
-
 		# Hero Centered Pixel-Art Spacecraft (Lv.1..5) with glowing thruster shimmer
 		var ship_tex: Texture2D = CoreSkinDatabase.get_ship_texture(skin_id, preview_tier)
 		if ship_tex != null:
