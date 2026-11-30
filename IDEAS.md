@@ -65,3 +65,20 @@
 ### 12. ~~Düşman & Sinerji Kodeksi + Oyun Sonu Build Özeti (Codex & Run Recap)~~ ✅ UYGULANDI (2026-11-29)
 - **Kategori:** Uzun Vadeli Tutundurma (Retention) & Keşif Hissi
 - **Özet:** Görevler penceresine `GÖREVLER | KODEKS` sekmesi eklendi; `CodexDatabase.gd` ile 6 tehdit/kuyruklu yıldız (`EnemyGlyphPreview` vektörel önizlemeleriyle), 3 Sinerji Evrimi ve 4 kariyer istatistiği (Toplam Yok Etme, Yenilen Boss, En Uzun Seri, Toplam Koşu) takip edilir. İlk kez keşfedilen her kayıt için tek seferlik `+25`/`+50` kristal ödülü verilir; Oyun Sonu ekranında da kaydırılabilir panel içinde o koşuda toplanan yükseltme ve evrim ikonlarının `KOŞU DİZİLİMİ` özeti gösterilir.
+
+
+---
+
+## 2026-11-30 — Yeni Fikir Önerileri (Onay Bekleyen)
+
+### 13. Yakın Sıyırma Hiper-Şarjı (Graze / Near-Miss Overcharge)
+- **Kategori:** Oynanış Hissi (Juice) & Ustalık Ödülü
+- **Özet:** Serbest hareketli dikey uzay nişancısı formatında oyuncu düşman gövdelerinin çok yakınından (`~28 px` sıyırma kuşağı) hasar almadan geçtiğinde kanat ucunda neon kıvılcım ve tiz synth tınısıyla anlık `+%3.5` Overdrive şarjı + küçük `GRAZE` skor bonusu kazanır; tek parmakla riskli manevra yapmayı doğrudan ödüllendirir.
+
+### 14. Boss Saldırı Telgrafları & Plazma Koridorları (Boss Phase Telegraphs)
+- **Kategori:** Görsel Şölen (Juice) & Boss Derinliği
+- **Özet:** `ORBITAL DREADNOUGHT` üst bölgede devriye gezerken her zırh plakası kırıldığında faz değiştirerek ekranda 0.9 saniyelik yarı saydam uyarı şeritleri (*telegraph*) çizer ve dikey plazma koridorları ateşler; serbest uçuş mekaniğini öne çıkaran gerçek bir arcade uzay Boss savaşı sunar.
+
+### 15. Elit Filo Komutanları & Anlık Yükseltme Küresi (Elite Squadron Leaders)
+- **Kategori:** Oynanış Çeşitliliği & Ödüllü Reklam Dönüşümü
+- **Özet:** Dalga 3'ten itibaren normal dalgaların ortasında eskortlarıyla üstten dalan altın-mor haleli **Elit Filo Lideri** doğar; yok edildiğinde bol kristalin yanı sıra dalgayı duraklatmadan toplanabilen bir **Taktik Küre** (veya oyun sonunda opsiyonel `2X ELİT GANİMETİ (REKLAM)` bonusu) bırakır.
