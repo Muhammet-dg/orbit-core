@@ -37,6 +37,7 @@ var _glaive_returning: bool = false
 var _glaive_spin: float = 0.0
 var _glaive_curve_sign: float = 1.0
 var _glaive_outbound_time: float = 0.52
+var _glaive_speed_mult: float = 1.0
 
 
 func _ready() -> void:
@@ -83,7 +84,8 @@ func setup(spawn_pos: Vector2, dir: Vector2, dmg: float, crit: bool, pierce: int
 			_max_distance = 2150.0
 			_knockback_mult = 1.35
 
-	_speed *= GameManager.get_anomaly_projectile_speed_mult()
+	_glaive_speed_mult = GameManager.get_anomaly_projectile_speed_mult()
+	_speed *= _glaive_speed_mult
 
 	if is_prismatic:
 		_color = Color(1.55, 0.55, 1.55, 1.0) if not is_crit else Color(1.75, 1.38, 0.45, 1.0)
@@ -111,7 +113,7 @@ func _physics_process(delta: float) -> void:
 			_glaive_spin += 20.0 * delta * _glaive_curve_sign
 			if not _glaive_returning:
 				var out_t: float = clampf(_lifetime / maxf(_glaive_outbound_time, 0.05), 0.0, 1.0)
-				var cur_spd: float = lerpf(960.0, 180.0, out_t)
+				var cur_spd: float = lerpf(960.0, 180.0, out_t) * _glaive_speed_mult
 				var lateral: Vector2 = Vector2(-_direction.y, _direction.x) * _glaive_curve_sign
 				global_position += (_direction * cur_spd + lateral * (120.0 * sin(out_t * PI))) * delta
 				if _lifetime >= _glaive_outbound_time:
@@ -126,7 +128,7 @@ func _physics_process(delta: float) -> void:
 					return
 				var ret_dir: Vector2 = to_ship / maxf(dist_ship, 0.001)
 				var ret_time: float = maxf(0.0, _lifetime - _glaive_outbound_time)
-				var ret_spd: float = minf(1320.0, 460.0 + ret_time * 1350.0)
+				var ret_spd: float = minf(1320.0 * _glaive_speed_mult, (460.0 + ret_time * 1350.0) * _glaive_speed_mult)
 				var curve_side: Vector2 = Vector2(-ret_dir.y, ret_dir.x) * (-_glaive_curve_sign)
 				var curve_fade: float = clampf(1.0 - ret_time * 1.4, 0.0, 1.0)
 				_direction = (ret_dir + curve_side * (0.34 * curve_fade)).normalized()

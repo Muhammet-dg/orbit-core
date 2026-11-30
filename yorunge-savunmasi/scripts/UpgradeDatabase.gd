@@ -34,7 +34,7 @@ const UPGRADES: Array[Dictionary] = [
 	{
 		"id": "rapid_fire",
 		"title": "RAPID FIRE",
-		"desc": "+20% Turret fire rate",
+		"desc": "+20% Ship fire rate",
 		"rarity": Rarity.COMMON,
 		"max_stacks": 8,
 		"weight": 1.35,

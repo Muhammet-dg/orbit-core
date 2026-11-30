@@ -107,8 +107,14 @@ var _hud_streak_ft: Node2D
 var _ship_tier_ft: Node2D
 var _hud_crystals_label: Label
 var _hud_hp_tag_label: Label
+var _hud_aegis_badge: PanelContainer
+var _hud_aegis_label: Label
 var _hud_hp_bar: ProgressBar
 var _hud_hp_label: Label
+var _hud_od_charge_row: HBoxContainer
+var _hud_od_charge_bar: UIStyle.NeonBar
+var _hud_od_charge_label: Label
+var _modal_safe_margins: Array[MarginContainer] = []
 var _hud_boss_box: PanelContainer
 var _hud_boss_title_label: Label
 var _hud_boss_bar: ProgressBar
@@ -289,6 +295,7 @@ func _connect_signals() -> void:
 	GameManager.overdrive_ended.connect(_on_overdrive_ended)
 	GameManager.streak_changed.connect(_on_streak_changed)
 	GameManager.ship_tier_changed.connect(_on_ship_tier_changed)
+	GameManager.aegis_shield_changed.connect(_on_aegis_shield_changed)
 	GameManager.aegis_shield_broken.connect(_on_aegis_shield_broken)
 	GameManager.anomaly_started.connect(_on_anomaly_started)
 	GameManager.anomaly_updated.connect(_on_anomaly_updated)
@@ -521,6 +528,10 @@ func _apply_safe_area_margins() -> void:
 		_menu_outer_margin.add_theme_constant_override("margin_bottom", bottom_pad)
 	if _upgrades_sheet_margin != null:
 		_upgrades_sheet_margin.add_theme_constant_override("margin_bottom", bottom_pad)
+	for modal_margin: MarginContainer in _modal_safe_margins:
+		if is_instance_valid(modal_margin):
+			modal_margin.add_theme_constant_override("margin_top", top_pad)
+			modal_margin.add_theme_constant_override("margin_bottom", bottom_pad)
 	if _virtual_joystick != null and _virtual_joystick.visible and _hud_joystick_anchor != null:
 		_virtual_joystick.set_home_anchor.call_deferred(_hud_joystick_anchor)
 
@@ -569,6 +580,7 @@ func _show_main_menu() -> void:
 func _start_new_run(weekly_mode: bool = false) -> void:
 	AudioManager.play_ui_click()
 	_stop_play_button_pulse()
+	SaveManager.save_data()
 	_run_session_id += 1
 	_death_sequence_running = false
 	_revive_active = false
@@ -603,6 +615,13 @@ func _start_new_run(weekly_mode: bool = false) -> void:
 			_hud_weekly_label.text = Localization.tf("weekly_hud_badge", [WeeklyMutatorDatabase.get_mutator_title(mid)])
 	if _hud_hp_bar is UIStyle.NeonBar:
 		(_hud_hp_bar as UIStyle.NeonBar).snap_trail_to_value()
+	_on_aegis_shield_changed(GameManager.aegis_shield_charges)
+	if _hud_od_charge_bar != null:
+		_hud_od_charge_bar.value = 0.0
+		_hud_od_charge_bar.snap_trail_to_value()
+	if _hud_od_charge_label != null:
+		_hud_od_charge_label.text = "0%"
+		_hud_od_charge_label.add_theme_color_override("font_color", COL_MAGENTA.lightened(0.22))
 	_core.reset_for_run()
 	_refresh_active_upgrades_strip()
 	_refresh_overdrive_ui()
@@ -643,6 +662,23 @@ func _on_core_passive_fx(world_pos: Vector2, color: Color, kind: String) -> void
 		_effects.spawn_impact_sparks(world_pos, color, false)
 	elif kind == "heal":
 		_effects.spawn_shockwave(_core.global_position, 44.0, 118.0, color, 0.45, 4.2, 0.08)
+
+
+func _on_aegis_shield_changed(charges: int) -> void:
+	if _hud_aegis_badge == null or _hud_aegis_label == null:
+		return
+	var has_shield: bool = charges > 0
+	var was_visible: bool = _hud_aegis_badge.visible
+	_hud_aegis_badge.visible = has_shield
+	if has_shield:
+		_hud_aegis_label.text = "x%d" % charges
+		if not was_visible or charges >= 1:
+			_sync_center_pivot(_hud_aegis_badge)
+			_sync_center_pivot.call_deferred(_hud_aegis_badge)
+			_hud_aegis_badge.scale = Vector2(1.22, 1.22)
+			var tw: Tween = _hud_aegis_badge.create_tween()
+			tw.set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+			tw.tween_property(_hud_aegis_badge, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _on_aegis_shield_broken() -> void:
@@ -790,6 +826,7 @@ func _update_active_anomaly_effects(delta: float) -> void:
 			_anomaly_tick_timer = 0.72
 			var emp_dmg: float = GameManager.get_damage() * 0.24
 			var zap_positions: Array[Vector2] = []
+			var ship_pos: Vector2 = GameManager.player_position
 			for node: Node in get_tree().get_nodes_in_group("enemies"):
 				if not (node is Enemy):
 					continue
@@ -798,9 +835,10 @@ func _update_active_anomaly_effects(delta: float) -> void:
 					continue
 				enemy.apply_slow(0.62, 0.95)
 				zap_positions.append(enemy.global_position)
-				var push_dir: Vector2 = enemy.global_position.normalized()
-				if push_dir == Vector2.ZERO:
-					push_dir = Vector2.UP
+				var away_dir: Vector2 = (enemy.global_position - ship_pos).normalized()
+				if away_dir == Vector2.ZERO:
+					away_dir = Vector2.UP
+				var push_dir: Vector2 = (away_dir + Vector2.UP * 0.75).normalized()
 				enemy.take_damage(emp_dmg, push_dir, false, 0.15)
 			if _anomaly_layer != null:
 				_anomaly_layer.trigger_emp_pulse(zap_positions)
@@ -809,6 +847,7 @@ func _update_active_anomaly_effects(delta: float) -> void:
 		GameManager.OrbitalAnomaly.SOLAR_STORM:
 			_anomaly_tick_timer = 1.15
 			var singe_dmg: float = GameManager.get_damage() * 0.18
+			var ship_pos_s: Vector2 = GameManager.player_position
 			var enemies: Array[Node] = get_tree().get_nodes_in_group("enemies")
 			var hit_cap: int = 0
 			for node: Node in enemies:
@@ -819,9 +858,10 @@ func _update_active_anomaly_effects(delta: float) -> void:
 				var enemy: Enemy = node as Enemy
 				if not enemy.is_alive():
 					continue
-				var push_dir: Vector2 = enemy.global_position.normalized()
-				if push_dir == Vector2.ZERO:
-					push_dir = Vector2.UP
+				var away_dir_s: Vector2 = (enemy.global_position - ship_pos_s).normalized()
+				if away_dir_s == Vector2.ZERO:
+					away_dir_s = Vector2.UP
+				var push_dir: Vector2 = (away_dir_s + Vector2.UP * 0.75).normalized()
 				enemy.take_damage(singe_dmg, push_dir, false, 0.20)
 				_effects.spawn_impact_sparks(enemy.global_position, Color("#FF8A1E"), false)
 				hit_cap += 1
@@ -1020,6 +1060,12 @@ func _on_wave_progress_changed(progress: float) -> void:
 func _on_wave_cleared(wave: int) -> void:
 	if _death_sequence_running or GameManager.current_hp <= 0.0:
 		return
+	for node: Node in get_tree().get_nodes_in_group("meteors"):
+		if is_instance_valid(node):
+			node.queue_free()
+	for node: Node in get_tree().get_nodes_in_group("comets"):
+		if is_instance_valid(node):
+			node.queue_free()
 	var ship_pos: Vector2 = _core.global_position
 	_effects.spawn_shockwave(ship_pos, 45.0, 620.0, COL_CYAN, 0.65, 9.0, 0.08)
 	_effects.spawn_shockwave(ship_pos, 26.0, 440.0, COL_GOLD, 0.50, 5.0)
@@ -1585,10 +1631,16 @@ func _on_game_state_changed(new_state: GameManager.GameState) -> void:
 	_refresh_overdrive_ui()
 
 
-func _on_overdrive_changed(_charge_ratio: float, is_active: bool, time_ratio: float) -> void:
+func _on_overdrive_changed(charge_ratio: float, is_active: bool, time_ratio: float) -> void:
 	if is_active:
 		_overdrive_active_bar.value = time_ratio * 100.0
 		_overdrive_active_label.text = Localization.tf("hud_overdrive_beam", [GameManager.overdrive_time_left])
+	elif _hud_od_charge_bar != null:
+		var pct: float = clampf(charge_ratio * 100.0, 0.0, 100.0)
+		_hud_od_charge_bar.value = pct
+		if _hud_od_charge_label != null:
+			_hud_od_charge_label.text = "%d%%" % int(round(pct))
+			_hud_od_charge_label.add_theme_color_override("font_color", COL_GOLD if pct >= 100.0 else COL_MAGENTA.lightened(0.22))
 	_refresh_overdrive_ui()
 
 
@@ -1615,6 +1667,8 @@ func _refresh_overdrive_ui() -> void:
 	_overdrive_active_box.visible = active
 	_overdrive_btn.visible = ready
 	_boss_overdrive_ad_btn.visible = show_boss_ad
+	if _hud_od_charge_row != null:
+		_hud_od_charge_row.visible = is_playing and not active
 	if show_boss_ad:
 		_boss_overdrive_ad_btn.text = Localization.t("hud_boss_od_free") if SaveManager.ads_removed else Localization.t("hud_boss_od_ad")
 	if _starter_drop_btn != null:
@@ -2402,9 +2456,7 @@ func _show_overlay(overlay: Control) -> void:
 	tw.tween_property(overlay, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	active_tweens.append(tw)
 
-	var content: Control = overlay.get_node_or_null("Center/Content") as Control
-	if content == null:
-		content = overlay.get_node_or_null("Scroll/Center/Content") as Control
+	var content: Control = overlay.find_child("Content", true, false) as Control
 	if content != null:
 		_sync_center_pivot(content)
 		_sync_center_pivot.call_deferred(content)
@@ -2431,9 +2483,7 @@ func _hide_overlay(overlay: Control) -> void:
 			_upgrades_sheet_panel.position.y = 0.0
 			_upgrades_sheet_panel.modulate.a = 1.0
 	overlay.modulate.a = 1.0
-	var content: Control = overlay.get_node_or_null("Center/Content") as Control
-	if content == null:
-		content = overlay.get_node_or_null("Scroll/Center/Content") as Control
+	var content: Control = overlay.find_child("Content", true, false) as Control
 	if content != null:
 		content.scale = Vector2.ONE
 		content.modulate.a = 1.0
@@ -2922,6 +2972,25 @@ func _build_hud() -> void:
 	_hud_hp_tag_label = hp_tag
 	hp_hdr.add_child(hp_tag)
 
+	# Compact Aegis Shield Charge Badge (visible whenever shield charges > 0, no rings around ship)
+	_hud_aegis_badge = PanelContainer.new()
+	_hud_aegis_badge.visible = false
+	_hud_aegis_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_aegis_badge.add_theme_stylebox_override("panel", UIStyle.make_glow_stylebox(Color(0.02, 0.12, 0.22, 0.92), COL_CYAN, 2, 8, 10, 3, Color(COL_CYAN.r, COL_CYAN.g, COL_CYAN.b, 0.35), 8))
+	hp_hdr.add_child(_hud_aegis_badge)
+
+	var aegis_h: HBoxContainer = HBoxContainer.new()
+	aegis_h.alignment = BoxContainer.ALIGNMENT_CENTER
+	aegis_h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aegis_h.add_theme_constant_override("separation", 5)
+	_hud_aegis_badge.add_child(aegis_h)
+	aegis_h.add_child(UIIcons.make_icon_rect("shield", 20, COL_CYAN))
+
+	_hud_aegis_label = Label.new()
+	_hud_aegis_label.text = "x1"
+	UIStyle.apply_display_font(_hud_aegis_label, 18, COL_CYAN.lightened(0.18), true)
+	aegis_h.add_child(_hud_aegis_label)
+
 	_hud_hp_label = Label.new()
 	_hud_hp_label.text = "100 / 100"
 	_hud_hp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -2935,6 +3004,30 @@ func _build_hud() -> void:
 	hp_bar.snap_trail_to_value()
 	_hud_hp_bar = hp_bar
 	hp_v.add_child(_hud_hp_bar)
+
+	# Compact Overdrive Charge Meter (replaces removed ship ring with crisp HUD feedback)
+	_hud_od_charge_row = HBoxContainer.new()
+	_hud_od_charge_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_hud_od_charge_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_od_charge_row.add_theme_constant_override("separation", 8)
+	hp_v.add_child(_hud_od_charge_row)
+
+	_hud_od_charge_row.add_child(UIIcons.make_icon_rect("bolt", 20, COL_MAGENTA.lightened(0.18)))
+
+	var od_charge_bar: UIStyle.NeonBar = UIStyle.NeonBar.new()
+	od_charge_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	od_charge_bar.setup_bar(Color("#B61D6E"), COL_MAGENTA, 14.0, false, false, "bar_fill_pink")
+	od_charge_bar.value = 0.0
+	od_charge_bar.snap_trail_to_value()
+	_hud_od_charge_bar = od_charge_bar
+	_hud_od_charge_row.add_child(_hud_od_charge_bar)
+
+	_hud_od_charge_label = Label.new()
+	_hud_od_charge_label.text = "0%"
+	_hud_od_charge_label.custom_minimum_size = Vector2(58.0, 0.0)
+	_hud_od_charge_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UIStyle.apply_display_font(_hud_od_charge_label, 16, COL_MAGENTA.lightened(0.22), false)
+	_hud_od_charge_row.add_child(_hud_od_charge_label)
 
 
 func _build_banners() -> void:
@@ -3608,12 +3701,16 @@ func _build_missions_overlay() -> void:
 	_missions_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_missions_overlay)
 
+	var scroll_margin: MarginContainer = _create_modal_safe_margin()
+	_missions_overlay.add_child(scroll_margin)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "Scroll"
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_missions_overlay.add_child(scroll)
+	scroll_margin.add_child(scroll)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
@@ -4256,12 +4353,16 @@ func _build_skins_overlay() -> void:
 	_skins_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_skins_overlay)
 
+	var scroll_margin: MarginContainer = _create_modal_safe_margin()
+	_skins_overlay.add_child(scroll_margin)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "Scroll"
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_skins_overlay.add_child(scroll)
+	scroll_margin.add_child(scroll)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
@@ -4568,12 +4669,16 @@ func _build_supply_pod_overlay() -> void:
 	_supply_pod_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_supply_pod_overlay)
 
+	var scroll_margin: MarginContainer = _create_modal_safe_margin()
+	_supply_pod_overlay.add_child(scroll_margin)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "Scroll"
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_supply_pod_overlay.add_child(scroll)
+	scroll_margin.add_child(scroll)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
@@ -4671,10 +4776,22 @@ func _build_upgrade_overlay() -> void:
 	_upgrade_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_upgrade_overlay)
 
+	var scroll_margin: MarginContainer = _create_modal_safe_margin()
+	_upgrade_overlay.add_child(scroll_margin)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+	scroll_margin.add_child(scroll)
+
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_upgrade_overlay.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.name = "Content"
@@ -4921,12 +5038,16 @@ func _build_gameover_overlay() -> void:
 	_gameover_overlay = _create_modal_backdrop()
 	_ui_layer.add_child(_gameover_overlay)
 
+	var scroll_margin: MarginContainer = _create_modal_safe_margin()
+	_gameover_overlay.add_child(scroll_margin)
+
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "Scroll"
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.mouse_filter = Control.MOUSE_FILTER_PASS
-	_gameover_overlay.add_child(scroll)
+	scroll_margin.add_child(scroll)
 
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
@@ -5085,6 +5206,19 @@ func _create_modal_backdrop() -> ColorRect:
 	rect.mouse_filter = Control.MOUSE_FILTER_STOP
 	rect.visible = false
 	return rect
+
+
+func _create_modal_safe_margin() -> MarginContainer:
+	var m: MarginContainer = MarginContainer.new()
+	m.name = "SafeMargin"
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.mouse_filter = Control.MOUSE_FILTER_PASS
+	m.add_theme_constant_override("margin_left", 20)
+	m.add_theme_constant_override("margin_right", 20)
+	m.add_theme_constant_override("margin_top", 48)
+	m.add_theme_constant_override("margin_bottom", 48)
+	_modal_safe_margins.append(m)
+	return m
 
 
 func _make_progress_bar(fill_color: Color, height: float) -> ProgressBar:
