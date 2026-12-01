@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="yorunge-savunmasi/icon.svg" alt="ORBIT CORE Icon" width="112" height="112" />
+<img src="yorunge-savunmasi/icon.svg" alt="ORBIT CORE Logo" width="128" height="128" />
 
 # ORBIT CORE
 
