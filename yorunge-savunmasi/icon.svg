@@ -1,71 +1,154 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="bgGrad" cx="50%" cy="48%" r="60%">
-      <stop offset="0%" stop-color="#112244"/>
-      <stop offset="55%" stop-color="#0A1024"/>
-      <stop offset="100%" stop-color="#050710"/>
+    <!-- Deep obsidian-cosmos backdrop -->
+    <radialGradient id="bgGrad" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#142952"/>
+      <stop offset="48%" stop-color="#091126"/>
+      <stop offset="100%" stop-color="#03050C"/>
     </radialGradient>
-    <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stop-color="#66F8FF" stop-opacity="0.95"/>
-      <stop offset="42%" stop-color="#00E5FF" stop-opacity="0.45"/>
-      <stop offset="100%" stop-color="#00E5FF" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="coreGem" cx="42%" cy="38%" r="60%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="45%" stop-color="#62F7FF"/>
-      <stop offset="100%" stop-color="#0095D9"/>
-    </radialGradient>
-    <linearGradient id="shipGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#FFFFFF"/>
-      <stop offset="40%" stop-color="#24F4FF"/>
-      <stop offset="100%" stop-color="#0080CC"/>
+
+    <!-- Subtle top-edge ambient sheen -->
+    <linearGradient id="rimGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#66F8FF" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#1E4B8F" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FF2E88" stop-opacity="0.58"/>
     </linearGradient>
-    <linearGradient id="beamGrad" x1="0%" y1="100%" x2="0%" y2="0%">
-      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.9"/>
+
+    <!-- Ambient cyan core nebula behind starfighter -->
+    <radialGradient id="nebulaGlow" cx="50%" cy="52%" r="44%">
+      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.36"/>
+      <stop offset="55%" stop-color="#0077FF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#0077FF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Seamless orbital swoosh gradients -->
+    <linearGradient id="orbitCyanBack" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0"/>
+      <stop offset="42%" stop-color="#00F0FF" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#9EFDFF" stop-opacity="0.96"/>
+    </linearGradient>
+
+    <linearGradient id="orbitCyanFront" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9EFDFF" stop-opacity="0.96"/>
+      <stop offset="55%" stop-color="#00D4FF" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#00F0FF" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="orbitMagenta" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFD166" stop-opacity="0.94"/>
+      <stop offset="55%" stop-color="#FF2E88" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#FF2E88" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Starfighter metallic & neon wing shading -->
+    <linearGradient id="hullLight" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="48%" stop-color="#DCEBFF"/>
+      <stop offset="100%" stop-color="#7BA7D9"/>
+    </linearGradient>
+
+    <linearGradient id="hullShadow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B8D4F5"/>
+      <stop offset="55%" stop-color="#5882B8"/>
+      <stop offset="100%" stop-color="#284673"/>
+    </linearGradient>
+
+    <linearGradient id="wingAccentL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5AF8FF"/>
+      <stop offset="100%" stop-color="#0088E8"/>
+    </linearGradient>
+
+    <linearGradient id="wingAccentR" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00D4FF"/>
+      <stop offset="100%" stop-color="#0055B3"/>
+    </linearGradient>
+
+    <linearGradient id="cockpitGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#08142B"/>
+      <stop offset="50%" stop-color="#00C8FF"/>
+      <stop offset="100%" stop-color="#9EFDFF"/>
+    </linearGradient>
+
+    <!-- Thruster plasma exhaust -->
+    <linearGradient id="thrusterOuter" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#00F0FF" stop-opacity="0.96"/>
+      <stop offset="45%" stop-color="#0088FF" stop-opacity="0.58"/>
+      <stop offset="100%" stop-color="#0044CC" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="thrusterCore" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#8CF9FF" stop-opacity="0.84"/>
       <stop offset="100%" stop-color="#00F0FF" stop-opacity="0"/>
     </linearGradient>
   </defs>
 
-  <!-- Deep space rounded app tile -->
-  <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bgGrad)"/>
-  <rect x="24" y="24" width="464" height="464" rx="96" fill="none" stroke="#00F0FF" stroke-opacity="0.32" stroke-width="4"/>
+  <!-- Rounded modern app squircle -->
+  <rect x="12" y="12" width="488" height="488" rx="116" fill="url(#bgGrad)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="none" stroke="url(#rimGrad)" stroke-width="5"/>
 
-  <!-- Subtle background stars -->
-  <circle cx="96" cy="112" r="4" fill="#90B4E8" fill-opacity="0.7"/>
-  <circle cx="418" cy="128" r="3.5" fill="#FFD166" fill-opacity="0.8"/>
-  <circle cx="114" cy="396" r="3" fill="#B95CFF" fill-opacity="0.75"/>
-  <circle cx="404" cy="388" r="4" fill="#00F0FF" fill-opacity="0.65"/>
-  <circle cx="364" cy="86" r="2.5" fill="#FFFFFF" fill-opacity="0.6"/>
-  <circle cx="148" cy="84" r="2.5" fill="#FFFFFF" fill-opacity="0.5"/>
+  <!-- Subtle deep-space star dust -->
+  <circle cx="96" cy="110" r="3" fill="#B8D4FF" fill-opacity="0.65"/>
+  <circle cx="422" cy="120" r="3.5" fill="#FFD166" fill-opacity="0.75"/>
+  <circle cx="104" cy="398" r="3" fill="#FF6BA8" fill-opacity="0.6"/>
+  <circle cx="408" cy="388" r="2.8" fill="#66F8FF" fill-opacity="0.65"/>
+  <circle cx="364" cy="80" r="2" fill="#FFFFFF" fill-opacity="0.55"/>
+  <circle cx="152" cy="76" r="2" fill="#FFFFFF" fill-opacity="0.48"/>
+  <circle cx="76" cy="248" r="2.2" fill="#89B4E8" fill-opacity="0.45"/>
+  <circle cx="438" cy="266" r="2.2" fill="#89B4E8" fill-opacity="0.45"/>
 
-  <!-- Outer orbit ring -->
-  <circle cx="256" cy="264" r="158" fill="none" stroke="#00F0FF" stroke-opacity="0.18" stroke-width="16"/>
-  <circle cx="256" cy="264" r="158" fill="none" stroke="#00F0FF" stroke-opacity="0.85" stroke-width="5"/>
-  <!-- Orbit ring tech arcs -->
-  <path d="M 116 190 A 158 158 0 0 1 168 132" fill="none" stroke="#FFD166" stroke-width="7" stroke-linecap="round"/>
-  <path d="M 396 338 A 158 158 0 0 1 344 396" fill="none" stroke="#FF2E88" stroke-width="7" stroke-linecap="round"/>
+  <!-- Soft center ambient glow -->
+  <circle cx="256" cy="264" r="200" fill="url(#nebulaGlow)"/>
 
-  <!-- Core atmospheric glow -->
-  <circle cx="256" cy="264" r="118" fill="url(#coreHalo)"/>
+  <!-- Dynamic tilted dual orbital swooshes (back layer) -->
+  <g transform="rotate(-24 256 266)">
+    <path d="M 88 266 A 168 92 0 0 1 424 266" fill="none" stroke="url(#orbitCyanBack)" stroke-width="10" stroke-linecap="round"/>
+  </g>
+  <g transform="rotate(24 256 266)">
+    <path d="M 424 266 A 168 92 0 0 1 88 266" fill="none" stroke="url(#orbitMagenta)" stroke-width="9" stroke-linecap="round"/>
+  </g>
 
-  <!-- Core armored octagonal ring -->
-  <polygon points="256,184 313,207 336,264 313,321 256,344 199,321 176,264 199,207"
-           fill="#09152B" stroke="#00F0FF" stroke-width="7" stroke-linejoin="miter"/>
-  <polygon points="256,204 298,222 316,264 298,306 256,324 214,306 196,264 214,222"
-           fill="#0E2547" stroke="#66F8FF" stroke-opacity="0.7" stroke-width="3"/>
+  <!-- Plasma thruster exhaust plume -->
+  <polygon points="228,332 284,332 256,464" fill="url(#thrusterOuter)"/>
+  <polygon points="241,332 271,332 256,422" fill="url(#thrusterCore)"/>
+  <ellipse cx="256" cy="338" rx="22" ry="9" fill="#9EFDFF" fill-opacity="0.85"/>
 
-  <!-- Radiant diamond core crystal -->
-  <polygon points="256,220 294,264 256,308 218,264" fill="url(#coreGem)"/>
-  <polygon points="256,238 276,264 256,290 236,264" fill="#FFFFFF" fill-opacity="0.92"/>
+  <!-- Hero Modern Faceted Starfighter (flying upward) -->
+  <g>
+    <!-- Swept outer neon wing blades -->
+    <polygon points="256,158 110,312 138,334 220,294" fill="url(#wingAccentL)"/>
+    <polygon points="256,158 402,312 374,334 292,294" fill="url(#wingAccentR)"/>
 
-  <!-- Laser bolt fired upward from orbiting ship -->
-  <rect x="251" y="34" width="10" height="54" rx="5" fill="url(#beamGrad)"/>
-  <rect x="254" y="42" width="4" height="36" rx="2" fill="#FFFFFF" fill-opacity="0.95"/>
+    <!-- Wing edge specular highlights -->
+    <polygon points="256,158 110,312 124,316 244,186" fill="#B8FCFF" fill-opacity="0.65"/>
+    <polygon points="256,158 402,312 388,316 268,186" fill="#66E8FF" fill-opacity="0.44"/>
 
-  <!-- Orbiting angular pixel/vector starfighter at top of ring -->
-  <g transform="translate(256, 106)">
-    <polygon points="0,-34 14,-2 34,14 26,24 10,16 6,28 -6,28 -10,16 -26,24 -34,14 -14,-2"
-             fill="url(#shipGrad)" stroke="#051326" stroke-width="4" stroke-linejoin="miter"/>
-    <polygon points="0,-18 7,4 0,14 -7,4" fill="#FFFFFF" fill-opacity="0.92"/>
+    <!-- Rear stabilizer fins -->
+    <polygon points="214,296 174,348 228,332" fill="#18325C"/>
+    <polygon points="298,296 338,348 284,332" fill="#102344"/>
+
+    <!-- Main fuselage (left lit facet + right shaded facet for 3D depth) -->
+    <polygon points="256,74 216,230 222,334 256,318" fill="url(#hullLight)"/>
+    <polygon points="256,74 296,230 290,334 256,318" fill="url(#hullShadow)"/>
+
+    <!-- Crisp center dorsal ridge -->
+    <polygon points="256,74 246,194 256,318 266,194" fill="#FFFFFF" fill-opacity="0.28"/>
+
+    <!-- Engine cowling accent bar -->
+    <polygon points="222,324 290,324 282,340 230,340" fill="#0B1830" stroke="#00F0FF" stroke-opacity="0.78" stroke-width="2.5"/>
+
+    <!-- Glowing diamond cockpit canopy -->
+    <polygon points="256,162 274,218 256,258 238,218" fill="#061224"/>
+    <polygon points="256,170 269,218 256,248 243,218" fill="url(#cockpitGrad)"/>
+    <polygon points="256,176 262,212 256,226 250,212" fill="#FFFFFF" fill-opacity="0.90"/>
+
+    <!-- Accent wingtip energy nodes -->
+    <circle cx="116" cy="314" r="6" fill="#9EFDFF"/>
+    <circle cx="396" cy="314" r="6" fill="#66E8FF"/>
+  </g>
+
+  <!-- Seamless front cyan orbital wrap crossing in front of exhaust -->
+  <g transform="rotate(-24 256 266)">
+    <path d="M 424 266 A 168 92 0 0 1 116 306" fill="none" stroke="url(#orbitCyanFront)" stroke-width="10" stroke-linecap="round"/>
   </g>
 </svg>
